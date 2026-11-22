@@ -110,7 +110,12 @@ export function mountTopbar(app, el) {
   hIn.addEventListener('change', dimChange);
 
   still.addEventListener('change', () => {
-    app.doc.still = still.checked;
+    const d = app.doc;
+    d.still = still.checked;
+    if (d.still) {
+      d.stillTime = Math.max(0, Math.min(d.duration, Math.round(app.t) || 0));
+      app.playing = false;
+    }
     app.commit(null, { rebuild: true, structure: true });
   });
   stillAt.addEventListener('change', () => {

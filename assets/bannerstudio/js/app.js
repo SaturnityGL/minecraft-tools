@@ -331,12 +331,12 @@ function mountKeyboard(app) {
       app.remove(app.sel);
     } else if (e.key === 'Escape') {
       app.select(null);
-    } else if (e.key === 'Home') {
+    } else if (e.key === 'Home' && !app.doc.still) {
       e.preventDefault();
       app.t = 0;
       app.dirty = true;
       app.paintTimeline();
-    } else if (e.key === 'End') {
+    } else if (e.key === 'End' && !app.doc.still) {
       e.preventDefault();
       app.t = docDuration(app.doc);
       app.dirty = true;
