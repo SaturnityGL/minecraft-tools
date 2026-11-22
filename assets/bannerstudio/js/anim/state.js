@@ -134,17 +134,25 @@ function applyKeys(st, keys, local) {
 }
 
 export function clipState(doc, clip, t, opts = {}) {
-  if (t < clip.start || t >= clip.end) return null;
+  let tc = t;
+  if (t < clip.start || t >= clip.end) {
+    if (!opts.hold) return null;
+    tc = t < clip.start ? clip.start : clip.end - 1;
+  }
   const st = blankState();
-  const local = t - clip.start;
+  const local = tc - clip.start;
   const len = clip.end - clip.start;
   if (!opts.static) {
     applyIntro(st, doc, clip.intro, local);
     applyOutro(st, doc, clip.outro, local, len);
   }
-  const phase = t / docDuration(doc);
+  const dd = docDuration(doc);
+  const phase = t / (Number.isFinite(dd) && dd > 0 ? dd : 1);
   for (const m of clip.motions || []) applyMotion(st, m, phase);
   applyKeys(st, clip.keys, local);
+  st.alpha = Math.max(0, Math.min(1, st.alpha));
+  st.sx = Math.max(0, st.sx);
+  st.sy = Math.max(0, st.sy);
   return st;
 }
 

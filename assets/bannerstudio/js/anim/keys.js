@@ -5,11 +5,8 @@ export const KEYABLE = ['x', 'y', 'scale', 'rot', 'opacity', 'fill', 'yaw', 'pit
 const HEX = /^#([0-9a-f]{6})$/i;
 
 function lerpColor(a, b, p) {
-  const ma = HEX.exec(a);
-  const mb = HEX.exec(b);
-  if (!ma || !mb) return p < 1 ? a : b;
-  const na = parseInt(ma[1], 16);
-  const nb = parseInt(mb[1], 16);
+  const na = parseInt(HEX.exec(a)[1], 16);
+  const nb = parseInt(HEX.exec(b)[1], 16);
   let out = '#';
   for (let shift = 16; shift >= 0; shift -= 8) {
     const ca = (na >> shift) & 255;
@@ -19,9 +16,12 @@ function lerpColor(a, b, p) {
   return out;
 }
 
+const isColor = v => typeof v === 'string' && HEX.test(v);
+
 export function keyValue(keys, prop, tLocal) {
-  const list = keys && keys[prop];
-  if (!list || !list.length) return undefined;
+  const raw = keys && keys[prop];
+  if (!raw || !raw.length) return undefined;
+  const list = raw.slice().sort((a, b) => a.t - b.t);
   if (tLocal <= list[0].t) return list[0].v;
   const last = list[list.length - 1];
   if (tLocal >= last.t) return last.v;
@@ -31,6 +31,10 @@ export function keyValue(keys, prop, tLocal) {
   const b = list[i + 1];
   const span = b.t - a.t;
   const p = span > 0 ? ease(b.ease || 'linear', (tLocal - a.t) / span) : 1;
-  if (typeof a.v === 'string' || typeof b.v === 'string') return lerpColor(String(a.v), String(b.v), p);
-  return a.v + (b.v - a.v) * p;
+  if (prop === 'fill') return isColor(a.v) && isColor(b.v) ? lerpColor(a.v, b.v, p) : a.v;
+  const na = Number(a.v);
+  const nb = Number(b.v);
+  if (Number.isNaN(na)) return a.v;
+  if (Number.isNaN(nb)) return na;
+  return na + (nb - na) * p;
 }

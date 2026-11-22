@@ -36,7 +36,7 @@ test('clipState window and fade intro', () => {
   const { doc, clip } = setup({ intro: { type: 'fade', dur: 500, ease: 'outBack', params: {} } });
   assert.equal(clipState(doc, clip, 999), null);
   assert.equal(clipState(doc, clip, 3000), null);
-  near(clipState(doc, clip, 1250).alpha, ease('outBack', 0.5), 1e-9);
+  near(clipState(doc, clip, 1250).alpha, Math.min(1, ease('outBack', 0.5)), 1e-9);
   assert.equal(clipState(doc, clip, 1500).alpha, 1);
   near(clipState(doc, clip, 1000).alpha, 0, 1e-9);
 });
@@ -134,4 +134,53 @@ test('pairState crossfade', () => {
   }
   assert.equal(pairState(doc, { ...tr, a: 'missing' }, 2000), null);
   assert.equal(pairState(doc, { ...tr, dur: 0 }, 2000), null);
+});
+
+test('hold keeps clips alive across a transition window', () => {
+  const doc = newDoc();
+  doc.durationMode = 'fixed';
+  doc.duration = 4000;
+  const tid = doc.tracks[0].id;
+  const a = newClip(doc, 'text', { track: tid, start: 1000, end: 2000 });
+  const b = newClip(doc, 'text', { track: tid, start: 2000, end: 3000 });
+  doc.clips.push(a, b);
+  assert.equal(clipState(doc, a, 2100), null);
+  assert.equal(clipState(doc, b, 1900), null);
+  assert.ok(clipState(doc, a, 2100, { hold: true }));
+  assert.ok(clipState(doc, b, 1900, { hold: true }));
+  a.motions = [{ type: 'float', params: { amp: 10 }, cycles: 1 }];
+  const x = clipState(doc, a, 2100, { hold: true }).dy;
+  const y = clipState(doc, a, 2200, { hold: true }).dy;
+  assert.notEqual(x, y);
+});
+
+test('overshoot eases never leave alpha outside 0..1 or scale negative', () => {
+  const { doc, clip } = setup({
+    intro: { type: 'zoom', dur: 500, ease: 'outBack', params: {} },
+    outro: { type: 'zoom', dur: 500, ease: 'outBack', params: {} },
+  });
+  for (let t = 1000; t < 3000; t += 7) {
+    const st = clipState(doc, clip, t);
+    assert.ok(st.alpha >= 0 && st.alpha <= 1, 'alpha ' + t);
+    assert.ok(st.sx >= 0 && st.sy >= 0, 'scale ' + t);
+  }
+});
+
+test('bad doc duration does not produce NaN phase', () => {
+  const { doc, clip } = setup({ motions: [{ type: 'float', params: { amp: 10 }, cycles: 1 }] });
+  doc.duration = 0;
+  assert.ok(Number.isFinite(clipState(doc, clip, 1500).dy));
+  doc.duration = 'x';
+  assert.ok(Number.isFinite(clipState(doc, clip, 1500).dy));
+});
+
+test('keyValue handles unsorted keys and mixed types', () => {
+  const keys = { x: [{ t: 1000, v: 100, ease: 'linear' }, { t: 0, v: 0 }] };
+  assert.equal(keyValue(keys, 'x', 500), 50);
+  const fill = { fill: [{ t: 0, v: 'red' }, { t: 1000, v: '#ffffff', ease: 'linear' }] };
+  assert.equal(keyValue(fill, 'fill', 500), 'red');
+  const bad = { x: [{ t: 0, v: 'abc' }, { t: 1000, v: 5, ease: 'linear' }] };
+  assert.equal(keyValue(bad, 'x', 500), 'abc');
+  const bad2 = { x: [{ t: 0, v: 4 }, { t: 1000, v: 'abc', ease: 'linear' }] };
+  assert.equal(keyValue(bad2, 'x', 500), 4);
 });
