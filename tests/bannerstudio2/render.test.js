@@ -93,3 +93,100 @@ test('renderFrame on an empty doc clears and fills the background', () => {
   assert.ok(calls.some(c => c[0] === 'clearRect'));
   assert.ok(calls.some(c => c[0] === 'fillRect' && c[3] === doc.w));
 });
+
+function deep(log) {
+  const fn = function () {};
+  const state = { canvas: null };
+  const p = new Proxy(fn, {
+    get(t, k) {
+      if (k === Symbol.toPrimitive) return () => 0;
+      if (k in state && state[k] !== null) return state[k];
+      if (k === 'width' || k === 'height') return 64;
+      if (k === 'getTransform') return () => ({ a: 1, e: 0, f: 0 });
+      return p;
+    },
+    set(t, k, v) { state[k] = v; if (log && k === 'globalCompositeOperation') log.push(v); return true; },
+    apply() { return p; },
+  });
+  return p;
+}
+
+test('sx widens corners and hit area, flipY keeps a symmetric box', () => {
+  const { doc, clips } = threeTracks();
+  const c = clips[0];
+  const w1 = (() => { const p = clipCorners(doc, c, 1000); return p[1][0] - p[0][0]; })();
+  c.sx = 2;
+  const p2 = clipCorners(doc, c, 1000);
+  assert.ok(Math.abs((p2[1][0] - p2[0][0]) - w1 * 2) < 1e-6);
+  const edge = c.x + w1 * 0.75;
+  assert.equal(hitTest(doc, edge, c.y, 1000), c.id);
+  c.sx = 1;
+  assert.notEqual(hitTest(doc, edge, c.y, 1000), c.id);
+  const before = clipCorners(doc, c, 1000);
+  c.flipY = true;
+  const after = clipCorners(doc, c, 1000);
+  assert.ok(Math.abs(before[0][0] - after[0][0]) < 1e-6);
+  assert.ok(Math.abs(before[0][1] - after[3][1]) < 1e-6);
+  assert.equal(hitTest(doc, c.x, c.y, 1000), c.id);
+});
+
+test('scale 0 yields no hit', () => {
+  const { doc, clips } = threeTracks();
+  clips[0].scale = 0;
+  doc.tracks[1].hidden = true;
+  doc.tracks[2].hidden = true;
+  assert.equal(hitTest(doc, clips[0].x, clips[0].y, 1000), null);
+});
+
+test('corners and hits follow the animated intro state', () => {
+  const { doc, clips } = threeTracks();
+  const c = clips[0];
+  doc.tracks[1].hidden = true;
+  doc.tracks[2].hidden = true;
+  c.intro = { type: 'slideLeft', dur: 1000, ease: 'linear', params: {} };
+  const rest = clipCorners(doc, c, 1000);
+  const mid = clipCorners(doc, c, 100);
+  assert.ok(mid[0][0] > rest[0][0] + 100);
+  assert.equal(hitTest(doc, c.x, c.y, 100), null);
+  const mx = (mid[0][0] + mid[2][0]) / 2, my = (mid[0][1] + mid[2][1]) / 2;
+  assert.equal(hitTest(doc, mx, my, 100), c.id);
+});
+
+test('hit follows pair mods inside a push transition', () => {
+  const doc = newDoc();
+  doc.durationMode = 'fixed';
+  doc.duration = 4000;
+  const tid = doc.tracks[0].id;
+  const a = newClip(doc, 'shape', { track: tid, start: 0, end: 2000 });
+  const b = newClip(doc, 'shape', { track: tid, start: 2000, end: 4000 });
+  doc.clips.push(a, b);
+  addTransition(doc, a.id, b.id, 'push', 600);
+  const rest = clipCorners(doc, a, 1000);
+  const mid = clipCorners(doc, a, 2000);
+  assert.ok(mid[0][0] < rest[0][0] - 100);
+});
+
+test('multiply blend reaches the main ctx during a transition and flash is drawn once', () => {
+  const doc = newDoc();
+  doc.durationMode = 'fixed';
+  doc.duration = 4000;
+  const tid = doc.tracks[0].id;
+  const a = newClip(doc, 'shape', { track: tid, start: 0, end: 2000, blend: 'multiply' });
+  const b = newClip(doc, 'shape', { track: tid, start: 2000, end: 4000 });
+  doc.clips.push(a, b);
+  addTransition(doc, a.id, b.id, 'flash', 600);
+  globalThis.document = { createElement: () => ({ width: 64, height: 64, getContext: () => deep(null) }) };
+  const log = [];
+  const calls = [];
+  const main = new Proxy({ canvas: { width: doc.w, height: doc.h }, getTransform: () => ({ a: 1, e: 0, f: 0 }) }, {
+    get(t, k) { return k in t ? t[k] : (...x) => calls.push([k, ...x]); },
+    set(t, k, v) { t[k] = v; if (k === 'globalCompositeOperation') log.push(v); if (k === 'fillStyle') calls.push(['fillStyle', v]); return true; },
+  });
+  try {
+    renderFrame(main, doc, 1900, {});
+  } finally {
+    delete globalThis.document;
+  }
+  assert.ok(log.includes('multiply'));
+  assert.equal(calls.filter(c => c[0] === 'fillStyle' && c[1] === '#fff').length, 1);
+});

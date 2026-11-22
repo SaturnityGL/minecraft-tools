@@ -54,7 +54,20 @@ export function env(doc, t) {
 }
 
 function layerOf(clip) {
-  return Object.assign(asLayer(clip), { fx: clip.fx });
+  return Object.assign(asLayer(clip), { fx: clip.fx, sx: clip.sx ?? 1, sy: clip.sy ?? 1, flipY: !!clip.flipY });
+}
+
+export function placement(doc, clip, t) {
+  const tt = env(doc, t).t;
+  for (const item of plan(doc, tt, false)) {
+    if (item.pair) {
+      const key = item.a.id === clip.id ? 'a' : item.b.id === clip.id ? 'b' : null;
+      if (!key) continue;
+      return { st: clipState(doc, clip, tt, { hold: key }), mods: item.ps[key] };
+    }
+    if (item.clip.id === clip.id) return { st: clipState(doc, clip, tt, {}), mods: null };
+  }
+  return null;
 }
 
 function plan(doc, t, still) {
@@ -106,7 +119,7 @@ function sliceDraw(ctx, src, g, cw, ch, k, tick) {
   }
 }
 
-function compositeSide(ctx, base, doc, src, m, cw, ch, E) {
+function compositeSide(ctx, base, doc, src, m, blend, cw, ch, E) {
   const k = base.a || 1;
   let img = src;
   if (m.dissolve > 0.01) {
@@ -140,6 +153,7 @@ function compositeSide(ctx, base, doc, src, m, cw, ch, E) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = Math.max(0, Math.min(1, m.alpha));
+  ctx.globalCompositeOperation = blend;
   if (m.blur > 0.3) ctx.filter = `blur(${(m.blur * k).toFixed(1)}px)`;
   ctx.translate(cx + m.dx * k, cy + m.dy * k);
   ctx.rotate(m.rot * DEG);
@@ -177,18 +191,10 @@ function drawPair(ctx, base, doc, item, E, cw, ch, opts) {
     const o = buf(slot, cw, ch);
     const ox = o.getContext('2d');
     ox.setTransform(base);
-    drawLayer(ox, base, layerOf(clip), T, st, E, cw, ch);
-    compositeSide(ctx, base, doc, o, item.ps[key], cw, ch, E);
+    drawLayer(ox, base, Object.assign(layerOf(clip), { blend: 'source-over' }), T, st, E, cw, ch);
+    compositeSide(ctx, base, doc, o, item.ps[key], clip.blend || 'source-over', cw, ch, E);
   }
-  const flash = Math.max(item.ps.a.flash, item.ps.b.flash);
-  if (flash > 0.01) {
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = Math.min(1, flash);
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, cw, ch);
-    ctx.restore();
-  }
+  return Math.max(item.ps.a.flash, item.ps.b.flash);
 }
 
 export function renderFrame(ctx, doc, t, opts = {}) {
@@ -210,9 +216,10 @@ export function renderFrame(ctx, doc, t, opts = {}) {
     ctx.fillStyle = doc.bg || '#000';
     ctx.fillRect(0, 0, doc.w, doc.h);
   }
+  let flash = 0;
   for (const item of plan(doc, E.t, still)) {
     if (item.pair) {
-      drawPair(ctx, base, doc, item, E, cw, ch, opts);
+      flash = Math.max(flash, drawPair(ctx, base, doc, item, E, cw, ch, opts));
       continue;
     }
     const clip = item.clip;
@@ -222,6 +229,12 @@ export function renderFrame(ctx, doc, t, opts = {}) {
     const st = clipState(doc, clip, E.t, { static: still });
     if (!st || st.alpha <= 0.001) continue;
     drawLayer(ctx, base, layerOf(clip), T, st, E, cw, ch);
+  }
+  if (flash > 0.01 && !opts.solo) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = Math.min(1, flash);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, cw, ch);
   }
   ctx.restore();
 }
@@ -245,7 +258,7 @@ function paint(c, layer, T, st, E) {
   } else {
     c.translate(layer.x + st.dx, layer.y + st.dy);
     c.rotate((layer.rot + st.rot) * DEG);
-    c.scale(layer.scale * st.sx * (layer.flipX ? -1 : 1), layer.scale * st.sy);
+    c.scale(layer.scale * layer.sx * st.sx * (layer.flipX ? -1 : 1), layer.scale * layer.sy * st.sy * (layer.flipY ? -1 : 1));
   }
   const f = [];
   if (st.blur > 0.3) f.push(`blur(${st.blur.toFixed(1)}px)`);
@@ -273,8 +286,8 @@ function paint(c, layer, T, st, E) {
 function screenBox(layer, T, st, E) {
   if (T.full) return { x: 0, y: 0, w: E.w, h: E.h };
   const b = T.bounds(layer, E);
-  const s = Math.abs(layer.scale * st.sx);
-  const w = b.w * s, h = b.h * Math.abs(layer.scale * st.sy);
+  const w = b.w * Math.abs(layer.scale * layer.sx * st.sx);
+  const h = b.h * Math.abs(layer.scale * layer.sy * st.sy);
   const r = (layer.rot + st.rot) * DEG;
   const cw = Math.abs(w * Math.cos(r)) + Math.abs(h * Math.sin(r));
   const chh = Math.abs(w * Math.sin(r)) + Math.abs(h * Math.cos(r));
