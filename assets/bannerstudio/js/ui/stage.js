@@ -157,6 +157,7 @@ export function mountStage(app, el) {
     }
     const clip = drag.clip;
     const p = toDoc(e);
+    const before = [clip.x, clip.y, clip.rot, clip.scale, clip.sx, clip.sy];
     if (drag.mode === 'move') {
       clip.x = Math.round(drag.x0 + p[0] - drag.p0[0]);
       clip.y = Math.round(drag.y0 + p[1] - drag.p0[1]);
@@ -186,6 +187,7 @@ export function mountStage(app, el) {
         clip.sy = Math.round(Math.max(0.02, Math.min(20, drag.sy0 * rv)) * 1000) / 1000;
       }
     }
+    if (before.every((v, i) => v === [clip.x, clip.y, clip.rot, clip.scale, clip.sx, clip.sy][i])) return;
     commitStage(drag.gid);
   }
 

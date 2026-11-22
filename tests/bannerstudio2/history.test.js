@@ -151,3 +151,62 @@ test('returned docs are fresh objects that do not share references', () => {
   assert.equal(again.tag, 'A');
   assert.equal(again.layers[0].name, 'A');
 });
+
+function docWithAssets(tag, assets) {
+  return { v: 2, tag, layers: [], assets };
+}
+
+test('snapshots contain no asset data', () => {
+  const big = 'x'.repeat(100000);
+  const h = createHistory();
+  const origStringify = JSON.stringify;
+  const seen = [];
+  JSON.stringify = (...a) => {
+    const r = origStringify(...a);
+    seen.push(r);
+    return r;
+  };
+  try {
+    h.push(docWithAssets('A', { a1: { kind: 'image', name: 'a', data: big } }));
+  } finally {
+    JSON.stringify = origStringify;
+  }
+  assert.ok(seen.length > 0);
+  for (const s of seen) assert.ok(!s.includes('xxxxxxxxxx'));
+  assert.ok(seen.every(s => s.length < 1000));
+});
+
+test('undo and redo reattach assets, including one added then undone', () => {
+  const h = createHistory();
+  const img = { kind: 'image', name: 'a', data: 'DATA1' };
+  h.push(docWithAssets('A', {}));
+  h.push(docWithAssets('B', { a1: img }));
+  h.push(docWithAssets('C', { a1: img }));
+  const b = h.undo();
+  assert.equal(b.tag, 'B');
+  assert.deepEqual(b.assets, { a1: img });
+  const a = h.undo();
+  assert.equal(a.tag, 'A');
+  assert.deepEqual(a.assets, {});
+  const redoB = h.redo();
+  assert.equal(redoB.assets.a1.data, 'DATA1');
+  assert.equal(h.redo().assets.a1.data, 'DATA1');
+});
+
+test('assets of an undone state survive a new branch of history', () => {
+  const h = createHistory();
+  h.push(docWithAssets('A', {}));
+  h.push(docWithAssets('B', { a1: { kind: 'image', name: 'a', data: 'D1' } }));
+  h.undo();
+  h.push(docWithAssets('C', { a2: { kind: 'image', name: 'b', data: 'D2' } }));
+  const c = h.undo();
+  assert.deepEqual(c.assets, {});
+  assert.equal(h.redo().assets.a2.data, 'D2');
+});
+
+test('docs without an assets field still round trip', () => {
+  const h = createHistory();
+  h.push(doc('A'));
+  h.push(doc('B'));
+  assert.equal(h.undo().tag, 'A');
+});

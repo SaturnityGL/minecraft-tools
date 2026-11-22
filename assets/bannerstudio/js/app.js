@@ -344,6 +344,7 @@ function mountKeyboard(app) {
       app.togglePlay();
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && app.sel) {
       e.preventDefault();
+      if (e.repeat) return;
       app.remove(app.sel);
     } else if (e.key === 'Escape') {
       app.select(null);
