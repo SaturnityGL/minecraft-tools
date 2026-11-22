@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newDoc, newClip, clone } from '../../assets/bannerstudio/js/core/model.js';
+import { minLen } from '../../assets/bannerstudio/js/core/timing.js';
 import { seamDiff, addSeamFade, SEAM_THRESHOLD } from '../../assets/bannerstudio/js/core/seam.js';
 
 function px(r, g, b, n = 4) {
@@ -75,4 +76,19 @@ test('addSeamFade returns a new doc and leaves its input unchanged', () => {
   assert.notEqual(out, d);
   assert.deepEqual(d, before);
   assert.equal(out.clips[0].intro.type, 'fade');
+});
+
+test('addSeamFade keeps a short 400 ms clip within minLen', () => {
+  const out = addSeamFade(docWith([[0, 400], [400, 1000]]));
+  const c = out.clips[0];
+  assert.equal(c.intro.type, 'fade');
+  assert.ok(minLen(c) <= c.end - c.start);
+});
+
+test('addSeamFade keeps a full-span 800 ms clip within minLen with both fades', () => {
+  const out = addSeamFade(docWith([[0, 800]]));
+  const c = out.clips[0];
+  assert.equal(c.intro.type, 'fade');
+  assert.equal(c.outro.type, 'fade');
+  assert.ok(minLen(c) <= c.end - c.start);
 });

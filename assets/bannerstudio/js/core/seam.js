@@ -1,5 +1,5 @@
 import { clone } from './model.js';
-import { docDuration } from './timing.js';
+import { docDuration, minLen, setHandle } from './timing.js';
 
 export const SEAM_THRESHOLD = 0.02;
 
@@ -14,13 +14,17 @@ export function addSeamFade(doc, ms = 250) {
   const out = clone(doc);
   const end = docDuration(out);
   for (const c of out.clips) {
-    if (c.end === end && c.outro.type === 'none') {
-      c.outro.type = 'fade';
-      c.outro.dur = ms;
+    const sides = [];
+    if (c.end === end && c.outro.type === 'none') sides.push('outro');
+    if (c.start === 0 && c.intro.type === 'none') sides.push('intro');
+    if (!sides.length) continue;
+    for (const which of sides) {
+      c[which].type = 'fade';
+      setHandle(out, c.id, which, ms);
     }
-    if (c.start === 0 && c.intro.type === 'none') {
-      c.intro.type = 'fade';
-      c.intro.dur = ms;
+    if (minLen(c) > c.end - c.start) {
+      for (const which of ['intro', 'outro']) if (c[which].type === 'none') setHandle(out, c.id, which, 0);
+      for (const which of sides) setHandle(out, c.id, which, ms);
     }
   }
   return out;
