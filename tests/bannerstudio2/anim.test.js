@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newDoc, newClip } from '../../assets/bannerstudio/js/core/model.js';
+import { ease, EASES } from '../../assets/bannerstudio/js/anim/eases.js';
+import { INTROS, MOTIONS, CLIP_TRANSITIONS } from '../../assets/bannerstudio/js/anim/catalog.js';
+import { blankState, clipState, pairState } from '../../assets/bannerstudio/js/anim/state.js';
+import { KEYABLE, keyValue } from '../../assets/bannerstudio/js/anim/keys.js';
+
+function setup(over = {}) {
+  const doc = newDoc();
+  doc.durationMode = 'fixed';
+  doc.duration = 4000;
+  const clip = newClip(doc, 'text', { track: doc.tracks[0].id, start: 1000, end: 3000, ...over });
+  doc.clips.push(clip);
+  return { doc, clip };
+}
+
+const near = (a, b, eps = 0.01) => assert.ok(Math.abs(a - b) <= eps, a + ' vs ' + b);
+
+test('steps eases quantise', () => {
+  assert.equal(EASES.steps4(0.3), 0.25);
+  assert.equal(EASES.steps4(1), 1);
+  assert.equal(EASES.steps8(0.3), 0.25);
+  assert.equal(ease('steps8', 0.49), 0.375);
+});
+
+test('catalog ids', () => {
+  assert.ok(INTROS.some(x => x[0] === 'none') && INTROS.some(x => x[0] === 'fade'));
+  const ids = MOTIONS.map(m => m[0]);
+  assert.ok(ids.includes('spinZ') && ids.includes('turntable') && ids.includes('hover-rock'));
+  assert.ok(!ids.includes('spin') && !ids.includes('turn') && !ids.includes('rock'));
+  assert.equal(CLIP_TRANSITIONS.length, 10);
+});
+
+test('clipState window and fade intro', () => {
+  const { doc, clip } = setup({ intro: { type: 'fade', dur: 500, ease: 'outBack', params: {} } });
+  assert.equal(clipState(doc, clip, 999), null);
+  assert.equal(clipState(doc, clip, 3000), null);
+  near(clipState(doc, clip, 1250).alpha, ease('outBack', 0.5), 1e-9);
+  assert.equal(clipState(doc, clip, 1500).alpha, 1);
+  near(clipState(doc, clip, 1000).alpha, 0, 1e-9);
+});
+
+test('none intro and zero-dur intro are no-ops', () => {
+  const a = setup();
+  assert.deepEqual(clipState(a.doc, a.clip, 1000), blankState());
+  const b = setup({ intro: { type: 'fade', dur: 0, ease: 'linear', params: {} } });
+  assert.equal(clipState(b.doc, b.clip, 1000).alpha, 1);
+  const c = setup({ intro: { type: 'bogus', dur: 500, ease: 'linear', params: {} } });
+  assert.deepEqual(clipState(c.doc, c.clip, 1100), blankState());
+});
+
+test('outro fades toward the end', () => {
+  const { doc, clip } = setup({ outro: { type: 'fade', dur: 400, ease: 'linear', params: {} } });
+  assert.equal(clipState(doc, clip, 2500).alpha, 1);
+  near(clipState(doc, clip, 2800).alpha, 0.5);
+  assert.ok(clipState(doc, clip, 2999).alpha < 0.01);
+});
+
+test('overlapping intro and outro both apply', () => {
+  const { doc, clip } = setup({
+    end: 1300,
+    intro: { type: 'fade', dur: 200, ease: 'linear', params: {} },
+    outro: { type: 'fade', dur: 200, ease: 'linear', params: {} },
+  });
+  near(clipState(doc, clip, 1150).alpha, 0.75 * 0.75, 1e-9);
+});
+
+test('motion cycles round to an integer and phase uses doc duration', () => {
+  const mk = cycles => {
+    const s = setup({ motions: [{ type: 'float', params: { amp: 10 }, cycles }] });
+    return clipState(s.doc, s.clip, 1500).dy;
+  };
+  assert.equal(mk(2.4), mk(2));
+  near(mk(2), Math.sin(Math.PI * 2 * (1500 / 4000) * 2) * 10, 1e-9);
+  assert.equal(mk(0), mk(1));
+});
+
+test('renamed motion ids drive state', () => {
+  const s = setup({ motions: [{ type: 'spinZ', params: {}, cycles: 1 }, { type: 'turntable', params: {}, cycles: 1 }, { type: 'hover-rock', params: { amp: 25 }, cycles: 1 }, { type: 'nope', params: {}, cycles: 1 }] });
+  const st = clipState(s.doc, s.clip, 2000);
+  near(st.rot, 180);
+  near(st.yaw, 180 + Math.sin(Math.PI) * 25);
+});
+
+test('keyValue numbers', () => {
+  const keys = { x: [{ t: 0, v: 0 }, { t: 1000, v: 100, ease: 'linear' }] };
+  assert.equal(keyValue(keys, 'x', 500), 50);
+  assert.equal(keyValue(keys, 'x', 1500), 100);
+  assert.equal(keyValue(keys, 'x', -50), 0);
+  assert.equal(keyValue(keys, 'y', 500), undefined);
+  assert.equal(keyValue({}, 'x', 0), undefined);
+  assert.equal(keyValue({ x: [] }, 'x', 0), undefined);
+  assert.equal(keyValue({ x: [{ t: 100, v: 7 }] }, 'x', 0), 7);
+});
+
+test('keyValue colours interpolate in sRGB', () => {
+  const keys = { fill: [{ t: 0, v: '#000000' }, { t: 1000, v: '#ffffff', ease: 'linear' }] };
+  assert.equal(keyValue(keys, 'fill', 500), '#808080');
+  assert.equal(keyValue(keys, 'fill', 0), '#000000');
+  assert.equal(keyValue(keys, 'fill', 1000), '#ffffff');
+  assert.ok(KEYABLE.includes('fill') && KEYABLE.length === 10);
+});
+
+test('keys apply onto clip state', () => {
+  const s = setup({ keys: { x: [{ t: 0, v: 0 }, { t: 1000, v: 100, ease: 'linear' }], opacity: [{ t: 0, v: 1 }, { t: 1000, v: 0, ease: 'linear' }], fill: [{ t: 0, v: '#000000' }, { t: 1000, v: '#ffffff', ease: 'linear' }] } });
+  const st = clipState(s.doc, s.clip, 1500);
+  near(st.dx, 50);
+  near(st.alpha, 0.5);
+  assert.equal(st.fill, '#808080');
+});
+
+test('pairState crossfade', () => {
+  const doc = newDoc();
+  doc.durationMode = 'fixed';
+  doc.duration = 4000;
+  const tid = doc.tracks[0].id;
+  const a = newClip(doc, 'text', { track: tid, start: 0, end: 2000 });
+  const b = newClip(doc, 'text', { track: tid, start: 2000, end: 4000 });
+  doc.clips.push(a, b);
+  const tr = { id: 't1', track: tid, a: a.id, b: b.id, type: 'crossfade', dur: 400, ease: 'inOutCubic' };
+  doc.transitions.push(tr);
+  assert.equal(pairState(doc, tr, 1799), null);
+  assert.equal(pairState(doc, tr, 2200), null);
+  const s0 = pairState(doc, tr, 1800);
+  near(s0.a.alpha, 1);
+  near(s0.b.alpha, 0);
+  const s1 = pairState(doc, tr, 2199);
+  near(s1.a.alpha, 0);
+  near(s1.b.alpha, 1);
+  for (const [type] of CLIP_TRANSITIONS) {
+    const r = pairState(doc, { ...tr, type }, 2000);
+    assert.ok(r && r.a && r.b, type);
+  }
+  assert.equal(pairState(doc, { ...tr, a: 'missing' }, 2000), null);
+  assert.equal(pairState(doc, { ...tr, dur: 0 }, 2000), null);
+});
