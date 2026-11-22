@@ -49,13 +49,33 @@ test('normalizeDoc rounds times and prunes transitions', () => {
   const c = newClip(d, 'text', { track: t, start: 3000, end: 4000 });
   d.clips = [a, b, c];
   d.transitions = [
-    { id: 'ok', from: a.id, to: b.id, type: 'fade', dur: 300 },
-    { id: 'far', from: b.id, to: c.id, type: 'fade', dur: 300 },
-    { id: 'gone', from: a.id, to: 'x', type: 'fade', dur: 300 },
+    { id: 'ok', a: a.id, b: b.id, type: 'fade', dur: 300 },
+    { id: 'far', a: b.id, b: c.id, type: 'fade', dur: 300 },
+    { id: 'gone', a: a.id, b: 'x', type: 'fade', dur: 300 },
   ];
   const n = normalizeDoc(JSON.parse(JSON.stringify(d)));
   assert.equal(n.clips[0].end, 1001);
   assert.deepEqual(n.transitions.map(x => x.id), ['ok']);
+  assert.equal(n.transitions[0].track, t);
+  assert.equal(n.transitions[0].ease, 'inOutCubic');
+});
+
+test('durationMode values', () => {
+  assert.equal(normalizeDoc({ durationMode: 'fixed' }).durationMode, 'fixed');
+  assert.equal(normalizeDoc({ durationMode: 'manual' }).durationMode, 'auto');
+});
+
+test('normalizeDoc rounds key times and clones nested data', () => {
+  const d = newDoc();
+  const c = newClip(d, 'text', { track: d.tracks[0].id });
+  c.keys = { x: [{ t: 100.4, v: 1, ease: 'linear' }, { t: 250.6, v: 2, ease: 'linear' }] };
+  c.motions = [{ type: 'bob', params: {}, cycles: 1 }];
+  d.clips = [c];
+  const n = normalizeDoc(d);
+  assert.deepEqual(n.clips[0].keys.x.map(k => k.t), [100, 251]);
+  assert.notEqual(n.clips[0].keys.x, c.keys.x);
+  assert.notEqual(n.clips[0].motions, c.motions);
+  assert.equal(c.keys.x[0].t, 100.4);
 });
 
 test('asLayer', () => {

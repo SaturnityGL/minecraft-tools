@@ -115,7 +115,7 @@ export function normalizeDoc(raw) {
   d.h = clampInt(d.h, 16, 4096, 540);
   d.fps = nearestFps(d.fps);
   d.duration = clampInt(d.duration, 100, 600000, 5000);
-  d.durationMode = d.durationMode === 'manual' ? 'manual' : 'auto';
+  d.durationMode = d.durationMode === 'fixed' ? 'fixed' : 'auto';
   d.still = !!d.still;
   d.stillTime = clampInt(d.stillTime, 0, d.duration, 0);
   d.assets = d.assets && typeof d.assets === 'object' ? d.assets : {};
@@ -132,9 +132,15 @@ export function normalizeDoc(raw) {
     m.intro = Object.assign({}, fresh.intro, c.intro);
     m.outro = Object.assign({}, fresh.outro, c.outro);
     m.props = Object.assign({}, fresh.props, c.props);
-    m.motions = Array.isArray(c.motions) ? c.motions : [];
-    m.fx = Array.isArray(c.fx) ? c.fx : [];
-    m.keys = c.keys && typeof c.keys === 'object' ? c.keys : {};
+    m.motions = Array.isArray(c.motions) ? clone(c.motions) : [];
+    m.fx = Array.isArray(c.fx) ? clone(c.fx) : [];
+    m.keys = {};
+    if (c.keys && typeof c.keys === 'object') {
+      for (const [prop, list] of Object.entries(c.keys)) {
+        if (!Array.isArray(list)) continue;
+        m.keys[prop] = clone(list).map(k => Object.assign(k, { t: Math.round(+k.t) || 0 }));
+      }
+    }
     if (!m.id) m.id = uid();
     m.start = clampInt(m.start, 0, 600000, 0);
     m.end = clampInt(m.end, 0, 600000, d.duration);
@@ -145,9 +151,9 @@ export function normalizeDoc(raw) {
   d.clips = clips;
   const byId = new Map(clips.map(c => [c.id, c]));
   d.transitions = (Array.isArray(d.transitions) ? d.transitions : []).filter(t => {
-    const a = t && byId.get(t.from), b = t && byId.get(t.to);
+    const a = t && byId.get(t.a), b = t && byId.get(t.b);
     return a && b && a.track === b.track && a.end === b.start;
-  }).map(t => Object.assign({}, t, { dur: clampInt(t.dur, 0, 600000, 500) }));
+  }).map(t => Object.assign({ ease: 'inOutCubic' }, t, { track: byId.get(t.a).track, dur: clampInt(t.dur, 0, 600000, 500) }));
   return d;
 }
 
