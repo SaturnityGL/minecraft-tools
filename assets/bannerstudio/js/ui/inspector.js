@@ -1,7 +1,7 @@
 import { h, iconBtn, toast } from '../lib/kit.js';
 import { TYPES } from '../elements/index.js';
 import { BLENDS, FPS } from '../core/presets.js';
-import { INTROS, MOTIONS } from '../anim/catalog.js';
+import { INTROS, MOTIONS, CLIP_TRANSITIONS } from '../anim/catalog.js';
 import { EASE_OPTIONS } from '../anim/eases.js';
 import { KEYABLE, keyValue } from '../anim/keys.js';
 import { setHandle } from '../core/timing.js';
@@ -110,11 +110,35 @@ function motionBlock(app, clip, m, i) {
   return box;
 }
 
+function transitionBlock(app, clip) {
+  const box = h('div', { class: 'bs-sub' });
+  const { next, tr } = app.transitionAfter(clip.id);
+  if (!next) {
+    box.append(h('p', { class: 'bs-note' }, 'Put another clip right after this one on the same track, then pick a transition here or drag one onto the cut in the timeline.'));
+  } else {
+    box.append(row('Type', selectCtl([['', 'None'], ...CLIP_TRANSITIONS], tr ? tr.type : '', v => app.setTransition(clip.id, v))));
+    if (tr) {
+      const cap = Math.floor(Math.min(clip.end - clip.start, next.end - next.start) / 2);
+      box.append(row('Length (ms)', numberCtl(() => tr.dur, v => { tr.dur = Math.round(Math.min(cap, v)); app.commit(null, { rebuild: true }); }, 0, cap, 10)));
+    }
+  }
+  box.append(h('div', { class: 'bs-chips' }, ...CLIP_TRANSITIONS.map(([id, label]) => {
+    const chip = h('span', { class: 'bs-chip', draggable: 'true', title: 'Drag onto a cut in the timeline' }, label);
+    chip.addEventListener('dragstart', e => {
+      e.dataTransfer.setData('text/x-bs-transition', id);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+    return chip;
+  })));
+  return box;
+}
+
 function animateTab(app, clip) {
   const out = h('div', { class: 'bs-fields' });
   out.append(h('h4', { class: 'bs-h' }, 'Intro and outro'),
     h('p', { class: 'bs-note' }, 'Intro plays when the clip starts and outro just before it ends. Lengths share the clip with a 100 ms minimum.'),
     handleBlock(app, clip, 'intro'), handleBlock(app, clip, 'outro'));
+  out.append(h('h4', { class: 'bs-h' }, 'Transition to next clip'), transitionBlock(app, clip));
   out.append(h('h4', { class: 'bs-h' }, 'Looping motion'));
   out.append(h('p', { class: 'bs-note' }, 'Motions repeat a whole number of times per loop, so the GIF loops with no jump.'));
   clip.motions.forEach((m, i) => out.append(motionBlock(app, clip, m, i)));

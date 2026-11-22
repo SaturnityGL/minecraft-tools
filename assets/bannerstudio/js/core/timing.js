@@ -160,3 +160,33 @@ export function snapTime(t, targets, tolMs, disabled) {
   }
   return best;
 }
+
+export function repairTransitions(doc) {
+  const byId = new Map(doc.clips.map(c => [c.id, c]));
+  const seen = new Set();
+  const kept = [];
+  let changed = false;
+  for (const tr of doc.transitions) {
+    const a = byId.get(tr.a);
+    const b = byId.get(tr.b);
+    const key = tr.a + '>' + tr.b;
+    if (!a || !b || a.track !== b.track || a.end !== b.start || seen.has(key)) {
+      changed = true;
+      continue;
+    }
+    seen.add(key);
+    const cap = Math.floor(Math.min(a.end - a.start, b.end - b.start) / 2);
+    const dur = Math.max(0, Math.min(Math.round(tr.dur), cap));
+    if (dur !== tr.dur) {
+      tr.dur = dur;
+      changed = true;
+    }
+    if (tr.track !== a.track) {
+      tr.track = a.track;
+      changed = true;
+    }
+    kept.push(tr);
+  }
+  doc.transitions = kept;
+  return changed;
+}

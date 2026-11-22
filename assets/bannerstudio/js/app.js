@@ -1,8 +1,8 @@
-import { h, iconBtn, toast, readFile, fmtBytes, isModalOpen, ICONS } from './lib/kit.js';
+import { h, iconBtn, toast, readFile, fmtBytes, isModalOpen } from './lib/kit.js';
 import { newDoc, newTrack, newClip, clone, uid, addAsset, onAssetLoaded } from './core/model.js';
 import { createHistory } from './core/history.js';
 import { openStore, loadV1Autosave, SIZE_WARN_BYTES } from './core/store.js';
-import { docDuration, splitClip } from './core/timing.js';
+import { docDuration, splitClip, repairTransitions } from './core/timing.js';
 import { renderFrame } from './render/frame.js';
 import { loadCore, loadModels } from './lib/assets.js';
 import { TYPES } from './elements/index.js';
@@ -10,6 +10,7 @@ import { mountTopbar } from './ui/topbar.js';
 import { mountAddPanel } from './ui/addpanel.js';
 import { mountStage } from './ui/stage.js';
 import { mountInspector } from './ui/inspector.js';
+import { mountTimeline } from './ui/timeline.js';
 
 const SAVE_DELAY = 500;
 const MAX_IMAGE = 6 * 1024 * 1024;
@@ -147,6 +148,7 @@ function createApp(root, doc) {
       d.clips.splice(d.clips.indexOf(clip), 1);
       d.transitions = d.transitions.filter(tr => tr.a !== id && tr.b !== id);
       if (d.tracks.length > 1 && !d.clips.some(c => c.track === clip.track)) d.tracks = d.tracks.filter(t => t.id !== clip.track);
+      repairTransitions(d);
       if (this.sel === id) this.sel = null;
       this.commit(null, { rebuild: true, structure: true });
       this.emit('select');
@@ -160,6 +162,7 @@ function createApp(root, doc) {
         toast('Move the playhead inside the clip to split it.');
         return;
       }
+      repairTransitions(this.doc);
       this.commit(null, { rebuild: true, structure: true });
     },
   };
@@ -284,41 +287,6 @@ function buildShell(root) {
   return { topbar, left, stage, right, timeline };
 }
 
-function mountTimeline(app, el) {
-  const playB = iconBtn('play', 'Play or pause (Space)', () => togglePlay());
-  const scrub = h('input', { type: 'range', class: 'bs-scrub', min: 0, max: 1000, step: 1, value: 0, 'aria-label': 'Playhead' });
-  const label = h('span', { class: 'bs-time bs-muted' }, '0 / 0 ms');
-  const lane = h('div', { class: 'bs-timeline-lanes', id: 'bs-timeline-lanes' });
-  el.append(h('div', { class: 'bs-transport' }, playB, scrub, label), lane);
-
-  function togglePlay() {
-    if (app.doc.still) return;
-    app.playing = !app.playing;
-    app.dirty = true;
-    paint();
-  }
-  app.togglePlay = togglePlay;
-
-  scrub.addEventListener('input', () => {
-    app.playing = false;
-    app.t = +scrub.value;
-    app.dirty = true;
-    paint();
-  });
-
-  function paint() {
-    const dur = docDuration(app.doc);
-    scrub.max = dur;
-    scrub.value = Math.round(app.t);
-    label.textContent = Math.round(app.t) + ' / ' + dur + ' ms';
-    playB.innerHTML = app.playing ? ICONS.pause : ICONS.play;
-  }
-  app.paintTimeline = paint;
-  app.on('doc', paint);
-  app.on('change', paint);
-  paint();
-}
-
 function mountKeyboard(app) {
   document.addEventListener('keydown', e => {
     if (isModalOpen()) return;
@@ -334,6 +302,12 @@ function mountKeyboard(app) {
       } else if (k === 'd' && app.sel) {
         e.preventDefault();
         app.duplicate(app.sel);
+      } else if (k === 'c' && app.sel) {
+        e.preventDefault();
+        app.copy();
+      } else if (k === 'v') {
+        e.preventDefault();
+        app.paste();
       }
       return;
     }
@@ -349,10 +323,12 @@ function mountKeyboard(app) {
     } else if (e.key === 'Escape') {
       app.select(null);
     } else if (e.key === 'Home') {
+      e.preventDefault();
       app.t = 0;
       app.dirty = true;
       app.paintTimeline();
     } else if (e.key === 'End') {
+      e.preventDefault();
       app.t = docDuration(app.doc);
       app.dirty = true;
       app.paintTimeline();
