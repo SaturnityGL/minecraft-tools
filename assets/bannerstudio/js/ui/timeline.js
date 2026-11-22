@@ -705,22 +705,20 @@ export function mountTimeline(app, el) {
     const d = app.doc;
     let on = false;
     if (!d.still && d.clips.length) {
-      {
-        const k = Math.min(1, 160 / d.w);
-        const w = Math.max(8, Math.round(d.w * k));
-        const hh = Math.max(8, Math.round(d.h * k));
-        const cv = document.createElement('canvas');
-        cv.width = w;
-        cv.height = hh;
-        const ctx = cv.getContext('2d', { willReadFrequently: true });
-        ctx.setTransform(k, 0, 0, k, 0, 0);
-        const frames = Math.max(1, Math.round((dur() * d.fps) / 1000));
-        renderFrame(ctx, d, 0, {});
-        const first = ctx.getImageData(0, 0, w, hh).data;
-        renderFrame(ctx, d, ((frames - 1) * 1000) / d.fps, {});
-        const last = ctx.getImageData(0, 0, w, hh).data;
-        on = seamDiff(first, last) > SEAM_THRESHOLD;
-      }
+      const k = Math.min(1, 160 / d.w);
+      const w = Math.max(8, Math.round(d.w * k));
+      const hh = Math.max(8, Math.round(d.h * k));
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = hh;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      const frames = Math.max(1, Math.round((dur() * d.fps) / 1000));
+      renderFrame(ctx, d, 0, {});
+      const first = ctx.getImageData(0, 0, w, hh).data;
+      renderFrame(ctx, d, ((frames - 1) * 1000) / d.fps, {});
+      const last = ctx.getImageData(0, 0, w, hh).data;
+      on = seamDiff(first, last) > SEAM_THRESHOLD;
     }
     seamOn = on;
     seamBadge.hidden = !on;

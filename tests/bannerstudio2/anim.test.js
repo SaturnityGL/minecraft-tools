@@ -126,11 +126,19 @@ test('pairState crossfade', () => {
   near(s0.a.alpha, 1);
   near(s0.b.alpha, 0);
   const s1 = pairState(doc, tr, 2199);
-  near(s1.a.alpha, 1);
+  near(s1.a.alpha, 0);
   near(s1.b.alpha, 1);
   const sm = pairState(doc, tr, 2000);
-  near(sm.a.alpha, 1);
+  near(sm.a.alpha, 0.5);
   near(sm.b.alpha, 0.5);
+  assert.equal(sm.mix, true);
+  assert.equal(pairState(doc, { ...tr, type: 'push' }, 2000).mix, false);
+  assert.equal(pairState(doc, { ...tr, type: 'dissolve' }, 2000).mix, false);
+  for (const type of ['crossfade', 'pixelate', 'zoomThrough', 'spinSwap']) {
+    const m = pairState(doc, { ...tr, type }, 1900);
+    assert.equal(m.mix, true, type);
+    near(m.a.alpha + m.b.alpha, 1);
+  }
   for (const [type] of CLIP_TRANSITIONS) {
     const r = pairState(doc, { ...tr, type }, 2000);
     assert.ok(r && r.a && r.b, type);

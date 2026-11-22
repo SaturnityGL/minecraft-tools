@@ -166,6 +166,9 @@ export function dissolveHides(m, h) {
   return m.dissolveKeep ? h >= m.dissolve : h < m.dissolve;
 }
 
+const MIX_TYPES = new Set(['crossfade', 'zoomThrough', 'spinSwap', 'pixelate']);
+const KNOWN = new Set(['crossfade', 'push', 'zoomThrough', 'glitchCut', 'flash', 'wipe', 'spinSwap', 'flipSwap', 'pixelate', 'dissolve']);
+
 export function pairState(doc, tr, t) {
   const ca = doc.clips.find(c => c.id === tr.a);
   const cb = doc.clips.find(c => c.id === tr.b);
@@ -224,7 +227,7 @@ export function pairState(doc, tr, t) {
       b.dissolveKeep = true;
       break;
     default:
-      b.alpha = p;
+      a.alpha = 1 - p; b.alpha = p;
   }
-  return { a, b };
+  return { a, b, mix: MIX_TYPES.has(tr.type) || !KNOWN.has(tr.type) };
 }

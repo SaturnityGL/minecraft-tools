@@ -182,6 +182,8 @@ function compositeSide(ctx, base, doc, src, m, blend, cw, ch, E) {
 
 function drawPair(ctx, base, doc, item, E, cw, ch, opts) {
   const sides = [['a', item.a, 5], ['b', item.b, 6]];
+  const mixBuf = item.ps.mix ? buf(10, cw, ch) : null;
+  const mx = mixBuf ? mixBuf.getContext('2d') : null;
   for (const [key, clip, slot] of sides) {
     if (opts.solo && opts.solo !== clip.id) continue;
     const T = TYPES[clip.type];
@@ -192,7 +194,15 @@ function drawPair(ctx, base, doc, item, E, cw, ch, opts) {
     const ox = o.getContext('2d');
     ox.setTransform(base);
     drawLayer(ox, base, Object.assign(layerOf(clip), { blend: 'source-over' }), T, st, E, cw, ch);
-    compositeSide(ctx, base, doc, o, item.ps[key], clip.blend || 'source-over', cw, ch, E);
+    if (mx) compositeSide(mx, base, doc, o, item.ps[key], key === 'a' ? 'source-over' : 'lighter', cw, ch, E);
+    else compositeSide(ctx, base, doc, o, item.ps[key], clip.blend || 'source-over', cw, ch, E);
+  }
+  if (mixBuf) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = item.a.blend || 'source-over';
+    ctx.drawImage(mixBuf, 0, 0);
+    ctx.restore();
   }
   return Math.max(item.ps.a.flash, item.ps.b.flash);
 }
