@@ -136,22 +136,25 @@ test('pairState crossfade', () => {
   assert.equal(pairState(doc, { ...tr, dur: 0 }, 2000), null);
 });
 
-test('hold keeps clips alive across a transition window', () => {
+test('hold sides keep clips alive across a transition window', () => {
   const doc = newDoc();
   doc.durationMode = 'fixed';
   doc.duration = 4000;
   const tid = doc.tracks[0].id;
-  const a = newClip(doc, 'text', { track: tid, start: 1000, end: 2000 });
-  const b = newClip(doc, 'text', { track: tid, start: 2000, end: 3000 });
+  const a = newClip(doc, 'text', { track: tid, start: 1000, end: 2000, outro: { type: 'fade', dur: 350, ease: 'linear', params: {} } });
+  const b = newClip(doc, 'text', { track: tid, start: 2000, end: 3000, intro: { type: 'fade', dur: 500, ease: 'linear', params: {} } });
   doc.clips.push(a, b);
   assert.equal(clipState(doc, a, 2100), null);
   assert.equal(clipState(doc, b, 1900), null);
-  assert.ok(clipState(doc, a, 2100, { hold: true }));
-  assert.ok(clipState(doc, b, 1900, { hold: true }));
+  assert.equal(clipState(doc, a, 2100, { hold: 'b' }), null);
+  assert.equal(clipState(doc, b, 1900, { hold: 'a' }), null);
+  assert.equal(clipState(doc, a, 2100, { hold: true }), null);
+  assert.equal(clipState(doc, a, 2100, { hold: 'a' }).alpha, 1);
+  assert.equal(clipState(doc, b, 1900, { hold: 'b' }).alpha, 1);
+  assert.equal(clipState(doc, a, 1900, { hold: 'a' }).alpha, 1);
+  assert.equal(clipState(doc, b, 2100, { hold: 'b' }).alpha, 1);
   a.motions = [{ type: 'float', params: { amp: 10 }, cycles: 1 }];
-  const x = clipState(doc, a, 2100, { hold: true }).dy;
-  const y = clipState(doc, a, 2200, { hold: true }).dy;
-  assert.notEqual(x, y);
+  assert.notEqual(clipState(doc, a, 2100, { hold: 'a' }).dy, clipState(doc, a, 2200, { hold: 'a' }).dy);
 });
 
 test('overshoot eases never leave alpha outside 0..1 or scale negative', () => {
@@ -179,8 +182,11 @@ test('keyValue handles unsorted keys and mixed types', () => {
   assert.equal(keyValue(keys, 'x', 500), 50);
   const fill = { fill: [{ t: 0, v: 'red' }, { t: 1000, v: '#ffffff', ease: 'linear' }] };
   assert.equal(keyValue(fill, 'fill', 500), 'red');
-  const bad = { x: [{ t: 0, v: 'abc' }, { t: 1000, v: 5, ease: 'linear' }] };
-  assert.equal(keyValue(bad, 'x', 500), 'abc');
+  const bad = { x: [{ t: 0, v: 'abc' }, { t: 100, v: 10 }] };
+  assert.equal(keyValue(bad, 'x', 0), 10);
+  assert.ok(Number.isFinite(keyValue(bad, 'x', 50)));
+  assert.equal(keyValue({ x: [{ t: 0, v: 'abc' }] }, 'x', 0), undefined);
   const bad2 = { x: [{ t: 0, v: 4 }, { t: 1000, v: 'abc', ease: 'linear' }] };
   assert.equal(keyValue(bad2, 'x', 500), 4);
+  assert.equal(keyValue(bad2, 'x', 2000), 4);
 });

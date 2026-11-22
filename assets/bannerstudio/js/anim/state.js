@@ -135,16 +135,18 @@ function applyKeys(st, keys, local) {
 
 export function clipState(doc, clip, t, opts = {}) {
   let tc = t;
+  const hold = opts.hold === 'a' || opts.hold === 'b' ? opts.hold : null;
   if (t < clip.start || t >= clip.end) {
-    if (!opts.hold) return null;
-    tc = t < clip.start ? clip.start : clip.end - 1;
+    if (hold === 'a' && t >= clip.end) tc = clip.end - 1;
+    else if (hold === 'b' && t < clip.start) tc = clip.start;
+    else return null;
   }
   const st = blankState();
   const local = tc - clip.start;
   const len = clip.end - clip.start;
   if (!opts.static) {
-    applyIntro(st, doc, clip.intro, local);
-    applyOutro(st, doc, clip.outro, local, len);
+    if (hold !== 'b') applyIntro(st, doc, clip.intro, local);
+    if (hold !== 'a') applyOutro(st, doc, clip.outro, local, len);
   }
   const dd = docDuration(doc);
   const phase = t / (Number.isFinite(dd) && dd > 0 ? dd : 1);

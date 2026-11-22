@@ -18,10 +18,21 @@ function lerpColor(a, b, p) {
 
 const isColor = v => typeof v === 'string' && HEX.test(v);
 
+function prepare(raw, prop) {
+  if (prop === 'fill') return raw.slice().sort((a, b) => a.t - b.t);
+  const out = [];
+  for (const k of raw) {
+    const v = Number(k.v);
+    if (Number.isFinite(v)) out.push({ t: k.t, v, ease: k.ease });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
 export function keyValue(keys, prop, tLocal) {
   const raw = keys && keys[prop];
   if (!raw || !raw.length) return undefined;
-  const list = raw.slice().sort((a, b) => a.t - b.t);
+  const list = prepare(raw, prop);
+  if (!list.length) return undefined;
   if (tLocal <= list[0].t) return list[0].v;
   const last = list[list.length - 1];
   if (tLocal >= last.t) return last.v;
@@ -32,9 +43,5 @@ export function keyValue(keys, prop, tLocal) {
   const span = b.t - a.t;
   const p = span > 0 ? ease(b.ease || 'linear', (tLocal - a.t) / span) : 1;
   if (prop === 'fill') return isColor(a.v) && isColor(b.v) ? lerpColor(a.v, b.v, p) : a.v;
-  const na = Number(a.v);
-  const nb = Number(b.v);
-  if (Number.isNaN(na)) return a.v;
-  if (Number.isNaN(nb)) return na;
-  return na + (nb - na) * p;
+  return a.v + (b.v - a.v) * p;
 }
