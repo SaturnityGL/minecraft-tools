@@ -906,3 +906,48 @@ main.bs-main {
     font-size: 11px;
   }
 }
+
+.bs-app strong,
+.bs-app b,
+.bs-app h1,
+.bs-app h2,
+.bs-app h3,
+.bs-app h4,
+.bs-app p,
+.bs-app label,
+.bs-app legend,
+.bs-app li,
+.bs-app a,
+.bs-modal strong,
+.bs-modal b,
+.bs-modal h1,
+.bs-modal h2,
+.bs-modal h3,
+.bs-modal h4,
+.bs-modal p,
+.bs-modal label,
+.bs-modal li {
+  color: inherit;
+}
+
+.bs-app .bs-panelhead,
+.bs-app .bs-h,
+.bs-app .bs-note,
+.bs-app .bs-lab,
+.bs-app .bs-muted,
+.bs-app .bs-tag {
+  color: var(--bs-muted);
+}
+
+.bs-modal .bs-note,
+.bs-modal .bs-muted {
+  color: #a29ab8;
+}
+
+.bs-app .bs-addbtn strong {
+  color: var(--bs-text);
+}
+
+.bs-app .bs-addbtn span {
+  color: var(--bs-muted);
+}
