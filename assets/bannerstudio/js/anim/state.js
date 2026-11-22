@@ -159,7 +159,11 @@ export function clipState(doc, clip, t, opts = {}) {
 }
 
 function mods() {
-  return { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, clip: null, glitch: 0, flash: 0, pixel: 0, dissolve: 0 };
+  return { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, blur: 0, clip: null, glitch: 0, flash: 0, pixel: 0, dissolve: 0, dissolveKeep: false };
+}
+
+export function dissolveHides(m, h) {
+  return m.dissolveKeep ? h >= m.dissolve : h < m.dissolve;
 }
 
 export function pairState(doc, tr, t) {
@@ -216,10 +220,11 @@ export function pairState(doc, tr, t) {
       break;
     case 'dissolve':
       a.dissolve = p;
-      b.dissolve = 1 - p;
+      b.dissolve = p;
+      b.dissolveKeep = true;
       break;
     default:
-      a.alpha = 1 - p; b.alpha = p;
+      b.alpha = p;
   }
   return { a, b };
 }

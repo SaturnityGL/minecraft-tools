@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newDoc, newClip } from '../../assets/bannerstudio/js/core/model.js';
 import { ease, EASES } from '../../assets/bannerstudio/js/anim/eases.js';
 import { INTROS, MOTIONS, CLIP_TRANSITIONS } from '../../assets/bannerstudio/js/anim/catalog.js';
-import { blankState, clipState, pairState } from '../../assets/bannerstudio/js/anim/state.js';
+import { blankState, clipState, pairState, dissolveHides } from '../../assets/bannerstudio/js/anim/state.js';
 import { KEYABLE, keyValue } from '../../assets/bannerstudio/js/anim/keys.js';
 
 function setup(over = {}) {
@@ -126,8 +126,11 @@ test('pairState crossfade', () => {
   near(s0.a.alpha, 1);
   near(s0.b.alpha, 0);
   const s1 = pairState(doc, tr, 2199);
-  near(s1.a.alpha, 0);
+  near(s1.a.alpha, 1);
   near(s1.b.alpha, 1);
+  const sm = pairState(doc, tr, 2000);
+  near(sm.a.alpha, 1);
+  near(sm.b.alpha, 0.5);
   for (const [type] of CLIP_TRANSITIONS) {
     const r = pairState(doc, { ...tr, type }, 2000);
     assert.ok(r && r.a && r.b, type);
@@ -189,4 +192,35 @@ test('keyValue handles unsorted keys and mixed types', () => {
   const bad2 = { x: [{ t: 0, v: 4 }, { t: 1000, v: 'abc', ease: 'linear' }] };
   assert.equal(keyValue(bad2, 'x', 500), 4);
   assert.equal(keyValue(bad2, 'x', 2000), 4);
+});
+
+test('dissolve is complementary: every cell flips from A to B exactly once', () => {
+  const doc = newDoc();
+  doc.durationMode = 'fixed';
+  doc.duration = 4000;
+  const tid = doc.tracks[0].id;
+  const a = newClip(doc, 'text', { track: tid, start: 0, end: 2000 });
+  const b = newClip(doc, 'text', { track: tid, start: 2000, end: 4000 });
+  doc.clips.push(a, b);
+  const tr = { id: 't1', track: tid, a: a.id, b: b.id, type: 'dissolve', dur: 800, ease: 'inOutCubic' };
+  doc.transitions.push(tr);
+  const cells = [];
+  for (let i = 0; i < 400; i++) cells.push(i / 400);
+  const seen = cells.map(() => []);
+  for (let t = 1600; t < 2400; t += 20) {
+    const s = pairState(doc, tr, t);
+    cells.forEach((h, i) => {
+      const aShown = !dissolveHides(s.a, h);
+      const bShown = !dissolveHides(s.b, h);
+      assert.ok(aShown !== bShown, 'exactly one side at t=' + t + ' h=' + h);
+      seen[i].push(bShown);
+    });
+  }
+  seen.forEach(list => {
+    let flips = 0;
+    for (let i = 1; i < list.length; i++) if (list[i] !== list[i - 1]) flips++;
+    assert.ok(flips <= 1);
+    assert.equal(list[0], false);
+    assert.equal(list[list.length - 1], true);
+  });
 });

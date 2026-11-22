@@ -491,12 +491,12 @@ export function mountTimeline(app, el) {
   };
 
   app.paste = () => {
-    if (!clipboard) return;
+    if (!clipboard || app.clipLocked(clipboard)) return;
     edit(d => {
       const copy = clone(clipboard);
       copy.id = uid();
       let tr = d.tracks.find(t => t.id === clipboard.track);
-      if (!tr || tr.locked) {
+      if (!tr) {
         tr = newTrack(d);
         d.tracks.unshift(tr);
       }
@@ -705,7 +705,7 @@ export function mountTimeline(app, el) {
     const d = app.doc;
     let on = false;
     if (!d.still && d.clips.length) {
-      try {
+      {
         const k = Math.min(1, 160 / d.w);
         const w = Math.max(8, Math.round(d.w * k));
         const hh = Math.max(8, Math.round(d.h * k));
@@ -720,8 +720,6 @@ export function mountTimeline(app, el) {
         renderFrame(ctx, d, ((frames - 1) * 1000) / d.fps, {});
         const last = ctx.getImageData(0, 0, w, hh).data;
         on = seamDiff(first, last) > SEAM_THRESHOLD;
-      } catch (err) {
-        on = false;
       }
     }
     seamOn = on;

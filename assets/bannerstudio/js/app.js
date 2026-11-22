@@ -121,9 +121,18 @@ function createApp(root, doc) {
       return placeNew(type, {});
     },
 
+    clipLocked(clip) {
+      const tr = this.doc.tracks.find(t => t.id === clip.track);
+      if (tr && tr.locked) {
+        toast('Unlock the track to edit its clips.');
+        return true;
+      }
+      return false;
+    },
+
     duplicate(id) {
       const src = this.doc.clips.find(c => c.id === id);
-      if (!src) return;
+      if (!src || this.clipLocked(src)) return;
       const copy = clone(src);
       copy.id = uid();
       copy.name = (src.name || TYPES[src.type].label) + ' copy';
@@ -144,7 +153,7 @@ function createApp(root, doc) {
     remove(id) {
       const d = this.doc;
       const clip = d.clips.find(c => c.id === id);
-      if (!clip) return;
+      if (!clip || this.clipLocked(clip)) return;
       d.clips.splice(d.clips.indexOf(clip), 1);
       d.transitions = d.transitions.filter(tr => tr.a !== id && tr.b !== id);
       if (d.tracks.length > 1 && !d.clips.some(c => c.track === clip.track)) d.tracks = d.tracks.filter(t => t.id !== clip.track);
@@ -156,7 +165,7 @@ function createApp(root, doc) {
 
     split() {
       const clip = this.selected();
-      if (!clip) return;
+      if (!clip || this.clipLocked(clip)) return;
       const pair = splitClip(this.doc, clip.id, this.t);
       if (!pair) {
         toast('Move the playhead inside the clip to split it.');

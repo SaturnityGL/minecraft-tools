@@ -1,7 +1,7 @@
 import { TYPES } from '../elements/index.js';
 import { makeCanvas } from '../lib/assets.js';
 import { hash } from '../anim/eases.js';
-import { clipState, pairState } from '../anim/state.js';
+import { clipState, pairState, dissolveHides } from '../anim/state.js';
 import { asLayer } from '../core/model.js';
 import { docDuration } from '../core/timing.js';
 
@@ -122,7 +122,7 @@ function sliceDraw(ctx, src, g, cw, ch, k, tick) {
 function compositeSide(ctx, base, doc, src, m, blend, cw, ch, E) {
   const k = base.a || 1;
   let img = src;
-  if (m.dissolve > 0.01) {
+  if (m.dissolveKeep || m.dissolve > 0.01) {
     const d = buf(8, cw, ch);
     const dx = d.getContext('2d');
     dx.drawImage(img, 0, 0);
@@ -130,7 +130,7 @@ function compositeSide(ctx, base, doc, src, m, blend, cw, ch, E) {
     const bs = Math.max(2, Math.round(8 * k));
     for (let y = 0, row = 0; y < ch; y += bs, row++) {
       for (let x = 0, col = 0; x < cw; x += bs, col++) {
-        if (hash(row * 977 + col * 31 + 5) < m.dissolve) dx.fillRect(x, y, bs, bs);
+        if (dissolveHides(m, hash(row * 977 + col * 31 + 5))) dx.fillRect(x, y, bs, bs);
       }
     }
     img = d;
