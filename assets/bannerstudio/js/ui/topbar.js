@@ -1,4 +1,4 @@
-import { h, iconBtn, modal, toast } from '../lib/kit.js';
+import { h, iconBtn, modal } from '../lib/kit.js';
 import { PRESETS } from '../core/presets.js';
 import { TYPES } from '../elements/index.js';
 
@@ -123,7 +123,6 @@ export function mountTopbar(app, el) {
     app.commit(null);
   });
 
-  app.exportDoc = app.exportDoc || (() => toast('Export arrives with the next update.'));
   app.on('change', sync);
   app.on('doc', sync);
   sync();

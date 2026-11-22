@@ -11,6 +11,7 @@ import { mountAddPanel } from './ui/addpanel.js';
 import { mountStage } from './ui/stage.js';
 import { mountInspector } from './ui/inspector.js';
 import { mountTimeline } from './ui/timeline.js';
+import { mountExport } from './ui/export.js';
 
 const SAVE_DELAY = 500;
 const MAX_IMAGE = 6 * 1024 * 1024;
@@ -388,6 +389,7 @@ export default async function boot(root, opts = {}) {
   app.on('change', syncMode);
   app.on('doc', syncMode);
 
+  mountExport(app);
   mountTopbar(app, parts.topbar);
   mountAddPanel(app, parts.left);
   mountStage(app, parts.stage);

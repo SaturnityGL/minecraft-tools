@@ -1364,3 +1364,31 @@ main.bs-main {
     padding: 6px 8px;
   }
 }
+
+.bs-exp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bs-exp [hidden] {
+  display: none !important;
+}
+
+.bs-exp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.bs-exp-row input[type='checkbox'] {
+  justify-self: start;
+  width: 18px;
+  height: 18px;
+}
+
+.bs-exp-bar {
+  width: 100%;
+  height: 10px;
+}
