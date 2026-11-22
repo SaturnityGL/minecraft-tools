@@ -138,7 +138,7 @@ export function normalizeDoc(raw) {
     if (c.keys && typeof c.keys === 'object') {
       for (const [prop, list] of Object.entries(c.keys)) {
         if (!Array.isArray(list)) continue;
-        m.keys[prop] = clone(list).map(k => Object.assign(k, { t: Math.round(+k.t) || 0 }));
+        m.keys[prop] = clone(list).filter(k => k && typeof k === 'object').map(k => Object.assign(k, { t: Math.round(+k.t) || 0 }));
       }
     }
     if (!m.id) m.id = uid();
@@ -153,7 +153,12 @@ export function normalizeDoc(raw) {
   d.transitions = (Array.isArray(d.transitions) ? d.transitions : []).filter(t => {
     const a = t && byId.get(t.a), b = t && byId.get(t.b);
     return a && b && a.track === b.track && a.end === b.start;
-  }).map(t => Object.assign({ ease: 'inOutCubic' }, t, { track: byId.get(t.a).track, dur: clampInt(t.dur, 0, 600000, 500) }));
+  }).map(t => {
+    const o = Object.assign({ ease: 'inOutCubic' }, t, { track: byId.get(t.a).track, dur: clampInt(t.dur, 0, 600000, 500) });
+    delete o.from;
+    delete o.to;
+    return o;
+  });
   return d;
 }
 

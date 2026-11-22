@@ -60,6 +60,20 @@ test('normalizeDoc rounds times and prunes transitions', () => {
   assert.equal(n.transitions[0].ease, 'inOutCubic');
 });
 
+test('normalizeDoc survives malformed keys and strips legacy transition fields', () => {
+  const d = newDoc();
+  const t = d.tracks[0].id;
+  const a = newClip(d, 'text', { track: t, start: 0, end: 1000 });
+  const b = newClip(d, 'text', { track: t, start: 1000, end: 2000 });
+  a.keys = { x: [null, { t: 1.4, v: 2 }], y: 'bad' };
+  d.clips = [a, b];
+  d.transitions = [{ id: 'tr', a: a.id, b: b.id, from: a.id, to: b.id, type: 'fade', dur: 300 }];
+  const n = normalizeDoc(JSON.parse(JSON.stringify(d)));
+  assert.deepEqual(n.clips[0].keys, { x: [{ t: 1, v: 2 }] });
+  assert.equal('from' in n.transitions[0], false);
+  assert.equal('to' in n.transitions[0], false);
+});
+
 test('durationMode values', () => {
   assert.equal(normalizeDoc({ durationMode: 'fixed' }).durationMode, 'fixed');
   assert.equal(normalizeDoc({ durationMode: 'manual' }).durationMode, 'auto');
