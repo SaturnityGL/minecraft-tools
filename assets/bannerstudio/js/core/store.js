@@ -66,43 +66,75 @@ function openDb() {
 const OFF = { available: false, save: () => Promise.resolve(null), load: () => Promise.resolve(null) };
 
 export async function openStore() {
-  let db;
+  let db = null;
+  const connect = async () => {
+    const next = await openDb();
+    next.onversionchange = () => {
+      if (db === next) db = null;
+      try {
+        next.close();
+      } catch (e) {
+        return;
+      }
+    };
+    next.onclose = () => {
+      if (db === next) db = null;
+    };
+    db = next;
+    return next;
+  };
   try {
     if (typeof indexedDB === 'undefined' || !indexedDB) return OFF;
-    db = await openDb();
+    await connect();
   } catch (e) {
     return OFF;
   }
+  const withDb = async op => {
+    if (db) {
+      try {
+        return { ok: true, value: await op(db) };
+      } catch (e) {
+        db = null;
+      }
+    }
+    try {
+      return { ok: true, value: await op(await connect()) };
+    } catch (e) {
+      db = null;
+      return { ok: false };
+    }
+  };
+  const putDoc = async (handle, doc) => {
+    const tx = handle.transaction(STORE_NAME, 'readwrite');
+    const done = new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    tx.objectStore(STORE_NAME).put(doc, DOC_KEY);
+    await done;
+    return true;
+  };
   return {
     available: true,
     async save(doc) {
-      try {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const done = new Promise((resolve, reject) => {
-          tx.oncomplete = () => resolve(true);
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error);
-        });
-        tx.objectStore(STORE_NAME).put(doc, DOC_KEY);
-        await done;
-        const s = ls();
-        if (s) {
-          try {
-            s.setItem(STAMP_KEY, String(Date.now()));
-          } catch (e) {
-            return true;
-          }
+      const r = await withDb(handle => putDoc(handle, doc));
+      if (!r.ok) return false;
+      const s = ls();
+      if (s) {
+        try {
+          s.setItem(STAMP_KEY, String(Date.now()));
+        } catch (e) {
+          return true;
         }
-        return true;
-      } catch (e) {
-        return false;
       }
+      return true;
     },
     async load() {
+      const r = await withDb(handle => idbRequest(handle.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(DOC_KEY)));
+      if (!r.ok || !r.value || typeof r.value !== 'object') return null;
       try {
-        const raw = await idbRequest(db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(DOC_KEY));
-        if (!raw || typeof raw !== 'object') return null;
-        return normalizeDoc(raw);
+        return normalizeDoc(r.value);
       } catch (e) {
         return null;
       }

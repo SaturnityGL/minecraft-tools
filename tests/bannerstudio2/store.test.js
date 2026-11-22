@@ -85,3 +85,86 @@ test('loadV1Autosave returns null for missing or broken data', () => {
   });
   withStorage(stubStorage({ 'blockforge-banner-studio-v1': '{"v":2}' }), () => assert.equal(loadV1Autosave(), null));
 });
+
+function fakeIndexedDB(plan) {
+  const state = { opens: 0, puts: 0 };
+  state.api = {
+    open() {
+      const n = state.opens++;
+      const req = {};
+      const behaviour = plan[Math.min(n, plan.length - 1)];
+      const db = {
+        objectStoreNames: { contains: () => true },
+        close() {},
+        transaction() {
+          if (behaviour === 'closed') {
+            const e = new Error('closed');
+            e.name = 'InvalidStateError';
+            throw e;
+          }
+          const tx = {
+            objectStore: () => ({
+              put() {
+                state.puts++;
+                setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+              },
+            }),
+          };
+          return tx;
+        },
+      };
+      state.dbs = (state.dbs || []).concat(db);
+      setTimeout(() => {
+        req.result = db;
+        req.onsuccess && req.onsuccess();
+      }, 0);
+      return req;
+    },
+  };
+  return state;
+}
+
+async function withFakeIdb(plan, fn) {
+  const state = fakeIndexedDB(plan);
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'indexedDB', { value: state.api, configurable: true, writable: true });
+  try {
+    return await fn(state);
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'indexedDB', had);
+    else delete globalThis.indexedDB;
+  }
+}
+
+test('save reopens a closed db once and succeeds', async () => {
+  await withFakeIdb(['closed', 'ok'], async state => {
+    const s = await openStore();
+    assert.equal(s.available, true);
+    assert.equal(state.opens, 1);
+    assert.equal(await s.save(newDoc()), true);
+    assert.equal(state.opens, 2);
+    assert.equal(state.puts, 1);
+    assert.equal(await s.save(newDoc()), true);
+    assert.equal(state.opens, 2);
+  });
+});
+
+test('two consecutive failures resolve false without a third open', async () => {
+  await withFakeIdb(['closed'], async state => {
+    const s = await openStore();
+    assert.equal(await s.save(newDoc()), false);
+    assert.equal(state.opens, 2);
+  });
+});
+
+test('onversionchange and onclose drop the cached handle', async () => {
+  await withFakeIdb(['ok', 'ok'], async state => {
+    const s = await openStore();
+    state.dbs[0].onversionchange();
+    assert.equal(await s.save(newDoc()), true);
+    assert.equal(state.opens, 2);
+    state.dbs[1].onclose();
+    assert.equal(await s.save(newDoc()), true);
+    assert.equal(state.opens, 3);
+  });
+});
