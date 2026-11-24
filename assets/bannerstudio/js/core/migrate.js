@@ -57,13 +57,14 @@ export function migrateV1(raw) {
   doc.clips = [];
   const layers = (Array.isArray(raw.layers) ? raw.layers : []).filter(l => l && TYPES[l.type]);
   for (const l of layers) {
-    const win = (l.scene && windows.get(l.scene)) || { start: 0, end: total };
+    const scoped = l.scene ? windows.get(l.scene) : null;
+    const win = scoped || { start: 0, end: total };
     const track = newTrack(doc, l.name);
     track.hidden = !!l.hidden;
     track.locked = !!l.locked;
     doc.tracks.unshift(track);
 
-    const delay = Math.max(0, num(l.enter && l.enter.delay, 0));
+    const delay = scoped ? Math.max(0, num(l.enter && l.enter.delay, 0)) : 0;
     const start = Math.max(win.start, Math.min(Math.round(win.start + delay), win.end - 100));
 
     const props = {};
@@ -73,8 +74,8 @@ export function migrateV1(raw) {
       name: l.name || TYPES[l.type].label,
       start,
       end: Math.round(win.end),
-      intro: splitAnim(l.enter, ['delay']),
-      outro: splitAnim(l.exit, []),
+      intro: scoped ? splitAnim(l.enter, ['delay']) : {},
+      outro: scoped ? splitAnim(l.exit, []) : {},
       motions: (Array.isArray(l.motion) ? l.motion : []).filter(m => m && typeof m === 'object' && m.type).map(convertMotion),
       fx: (Array.isArray(l.fx) ? l.fx : []).filter(f => f && typeof f === 'object' && f.type).map(convertFx),
       flipX: !!l.flipX,
