@@ -1,5 +1,6 @@
 import { isV1, normalizeDoc } from './model.js';
 import { migrateV1 } from './migrate.js';
+import { INDEX_KEY, slotKey, upsertIndex, removeFromIndex } from './slots.js';
 
 export const SIZE_WARN_BYTES = 20 * 1024 * 1024;
 
@@ -14,6 +15,7 @@ function ls() {
   try {
     return typeof localStorage !== 'undefined' ? localStorage : null;
   } catch (e) {
+    console.warn('bs2: localStorage blocked', e);
     return null;
   }
 }
@@ -23,6 +25,7 @@ export function parseProject(text) {
   try {
     raw = JSON.parse(text);
   } catch (e) {
+    console.warn('bs2: project JSON parse failed', e);
     return { ok: false, error: 'This file is not valid JSON.' };
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -36,6 +39,7 @@ export function parseProject(text) {
     }
     return { ok: true, doc: normalizeDoc(raw) };
   } catch (e) {
+    console.warn('bs2: project could not be read', e);
     return { ok: false, error: 'This project could not be read.' };
   }
 }
@@ -63,7 +67,34 @@ function openDb() {
   });
 }
 
-const OFF = { available: false, save: () => Promise.resolve(null), load: () => Promise.resolve(null) };
+const UNAVAILABLE = { status: 'unavailable', doc: null };
+const OFF = {
+  available: false,
+  save: () => Promise.resolve(null),
+  load: () => Promise.resolve(UNAVAILABLE),
+  saveSlot: () => Promise.resolve(null),
+  loadSlot: () => Promise.resolve(UNAVAILABLE),
+  deleteSlot: () => Promise.resolve(null),
+  listSlots: () => Promise.resolve([]),
+};
+
+function toDoc(value, label) {
+  if (value === undefined || value === null) return { status: 'empty', doc: null };
+  if (typeof value !== 'object') {
+    console.warn('bs2: stored project is not an object', label);
+    return { status: 'error', doc: null };
+  }
+  try {
+    return { status: 'ok', doc: normalizeDoc(value) };
+  } catch (e) {
+    console.warn('bs2: stored project could not be normalized', label, e);
+    return { status: 'error', doc: null };
+  }
+}
+
+function metaFor(id, doc, name, tab) {
+  return { id, name: name || 'Untitled', updated: Date.now(), tab, w: doc.w, h: doc.h };
+}
 
 export async function openStore() {
   let db = null;
@@ -74,7 +105,7 @@ export async function openStore() {
       try {
         next.close();
       } catch (e) {
-        return;
+        console.warn('bs2: closing stale db failed', e);
       }
     };
     next.onclose = () => {
@@ -87,6 +118,7 @@ export async function openStore() {
     if (typeof indexedDB === 'undefined' || !indexedDB) return OFF;
     await connect();
   } catch (e) {
+    console.warn('bs2: indexedDB unavailable', e);
     return OFF;
   }
   const withDb = async op => {
@@ -94,12 +126,14 @@ export async function openStore() {
       try {
         return { ok: true, value: await op(db) };
       } catch (e) {
+        console.warn('bs2: indexedDB operation failed, reopening', e);
         db = null;
       }
     }
     try {
       return { ok: true, value: await op(await connect()) };
     } catch (e) {
+      console.warn('bs2: indexedDB operation failed', e);
       db = null;
       return { ok: false };
     }
@@ -115,6 +149,25 @@ export async function openStore() {
     await done;
     return true;
   };
+  const readKey = async key => {
+    const r = await withDb(handle => idbRequest(handle.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(key)));
+    if (!r.ok) return { status: 'error', doc: null };
+    return toDoc(r.value, key);
+  };
+  const touchIndex = (handle, mutate, extra) => new Promise((resolve, reject) => {
+    const tx = handle.transaction(STORE_NAME, 'readwrite');
+    const os = tx.objectStore(STORE_NAME);
+    const g = os.get(INDEX_KEY);
+    g.onsuccess = () => {
+      const idx = Array.isArray(g.result) ? g.result : [];
+      if (extra) extra(os);
+      os.put(mutate(idx), INDEX_KEY);
+    };
+    g.onerror = () => reject(g.error);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
   return {
     available: true,
     async save(doc) {
@@ -125,19 +178,26 @@ export async function openStore() {
         try {
           s.setItem(STAMP_KEY, String(Date.now()));
         } catch (e) {
-          return true;
+          console.warn('bs2: could not write autosave stamp', e);
         }
       }
       return true;
     },
-    async load() {
-      const r = await withDb(handle => idbRequest(handle.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(DOC_KEY)));
-      if (!r.ok || !r.value || typeof r.value !== 'object') return null;
-      try {
-        return normalizeDoc(r.value);
-      } catch (e) {
-        return null;
-      }
+    load: () => readKey(DOC_KEY),
+    loadSlot: id => readKey(slotKey(id)),
+    async saveSlot(id, doc, name, tab) {
+      const entry = metaFor(id, doc, name, tab);
+      const r = await withDb(handle => touchIndex(handle, idx => upsertIndex(idx, entry), os => os.put(doc, slotKey(id))));
+      return r.ok;
+    },
+    async deleteSlot(id) {
+      const r = await withDb(handle => touchIndex(handle, idx => removeFromIndex(idx, id), os => os.delete(slotKey(id))));
+      return r.ok;
+    },
+    async listSlots() {
+      const r = await withDb(handle => idbRequest(handle.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(INDEX_KEY)));
+      if (!r.ok || !Array.isArray(r.value)) return [];
+      return r.value.filter(e => e && typeof e.id === 'string').sort((x, y) => y.updated - x.updated);
     },
   };
 }
@@ -152,6 +212,7 @@ export function loadV1Autosave() {
     if (s.getItem(V1_BACKUP_KEY) === null) s.setItem(V1_BACKUP_KEY, text);
     return doc;
   } catch (e) {
+    console.warn('bs2: v1 autosave could not be migrated', e);
     return null;
   }
 }

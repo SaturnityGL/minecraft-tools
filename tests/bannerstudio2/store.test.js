@@ -61,7 +61,9 @@ test('openStore resolves unavailable without indexedDB', async () => {
   const s = await openStore();
   assert.equal(s.available, false);
   assert.equal(await s.save(newDoc()), null);
-  assert.equal(await s.load(), null);
+  assert.deepEqual(await s.load(), { status: 'unavailable', doc: null });
+  assert.deepEqual(await s.listSlots(), []);
+  assert.equal(await s.saveSlot('a', newDoc(), 'x', 't'), null);
 });
 
 test('loadV1Autosave migrates and backs up once', () => {
@@ -87,7 +89,7 @@ test('loadV1Autosave returns null for missing or broken data', () => {
 });
 
 function fakeIndexedDB(plan) {
-  const state = { opens: 0, puts: 0 };
+  const state = { opens: 0, puts: 0, data: new Map() };
   state.api = {
     open() {
       const n = state.opens++;
@@ -104,9 +106,26 @@ function fakeIndexedDB(plan) {
           }
           const tx = {
             objectStore: () => ({
-              put() {
+              put(v, k) {
                 state.puts++;
+                state.data.set(k, JSON.parse(JSON.stringify(v)));
                 setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+              },
+              delete(k) {
+                state.data.delete(k);
+                setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+              },
+              get(k) {
+                const req = {};
+                setTimeout(() => {
+                  if (state.corrupt && state.corrupt.has(k)) {
+                    req.result = state.corrupt.get(k);
+                  } else {
+                    req.result = state.data.has(k) ? JSON.parse(JSON.stringify(state.data.get(k))) : undefined;
+                  }
+                  req.onsuccess && req.onsuccess();
+                }, 0);
+                return req;
               },
             }),
           };
@@ -166,5 +185,84 @@ test('onversionchange and onclose drop the cached handle', async () => {
     state.dbs[1].onclose();
     assert.equal(await s.save(newDoc()), true);
     assert.equal(state.opens, 3);
+  });
+});
+
+test('load reports empty, ok and error distinctly', async () => {
+  await withFakeIdb(['ok'], async state => {
+    const s = await openStore();
+    assert.equal((await s.load()).status, 'empty');
+    await s.save(newDoc());
+    const ok = await s.load();
+    assert.equal(ok.status, 'ok');
+    assert.equal(ok.doc.v, 2);
+    state.corrupt = new Map([['last', 'not an object']]);
+    const bad = await s.load();
+    assert.equal(bad.status, 'error');
+    assert.equal(bad.doc, null);
+  });
+});
+
+test('load reports error when the db keeps failing', async () => {
+  await withFakeIdb(['closed'], async () => {
+    const s = await openStore();
+    assert.equal((await s.load()).status, 'error');
+  });
+});
+
+test('load reports error when normalize throws', async () => {
+  await withFakeIdb(['ok'], async state => {
+    const s = await openStore();
+    state.corrupt = new Map([['last', { get w() { throw new Error('boom'); } }]]);
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const r = await s.load();
+      assert.equal(r.status, 'error');
+    } finally {
+      console.warn = warn;
+    }
+  });
+});
+
+test('slots: save, list, load, rename and delete', async () => {
+  await withFakeIdb(['ok'], async () => {
+    const s = await openStore();
+    const d1 = newDoc();
+    d1.w = 300;
+    assert.equal(await s.saveSlot('a', d1, 'Alpha', 'tab1'), true);
+    assert.equal(await s.saveSlot('b', newDoc(), 'Beta', 'tab2'), true);
+    const list = await s.listSlots();
+    assert.equal(list.length, 2);
+    assert.deepEqual(new Set(list.map(x => x.id)), new Set(['a', 'b']));
+    const a = list.find(x => x.id === 'a');
+    assert.equal(a.name, 'Alpha');
+    assert.equal(a.tab, 'tab1');
+    assert.equal(a.w, 300);
+    const loaded = await s.loadSlot('a');
+    assert.equal(loaded.status, 'ok');
+    assert.equal(loaded.doc.w, 300);
+    assert.equal((await s.loadSlot('missing')).status, 'empty');
+    assert.equal(await s.saveSlot('a', d1, 'Alpha 2', 'tab1'), true);
+    assert.equal((await s.listSlots()).length, 2);
+    assert.equal((await s.listSlots()).find(x => x.id === 'a').name, 'Alpha 2');
+    assert.equal(await s.deleteSlot('a'), true);
+    assert.deepEqual((await s.listSlots()).map(x => x.id), ['b']);
+    assert.equal((await s.loadSlot('a')).status, 'empty');
+  });
+});
+
+test('slots from different tabs do not overwrite each other', async () => {
+  await withFakeIdb(['ok'], async () => {
+    const s = await openStore();
+    const one = newDoc();
+    one.w = 111;
+    const two = newDoc();
+    two.w = 222;
+    await s.saveSlot('s1', one, 'One', 'tabA');
+    await s.saveSlot('s2', two, 'Two', 'tabB');
+    await s.saveSlot('s1', one, 'One', 'tabA');
+    assert.equal((await s.loadSlot('s1')).doc.w, 111);
+    assert.equal((await s.loadSlot('s2')).doc.w, 222);
   });
 });
