@@ -1,7 +1,8 @@
 import { TYPES } from '../elements/index.js';
 import { isV1, newDoc, newTrack, newClip, normalizeDoc } from './model.js';
 
-export const MOTION_MAP = { rock: 'hover-rock', turn: 'turntable', spin: 'spinZ' };
+import { MOTION_MAP } from './motionmap.js';
+export { MOTION_MAP };
 export const FX_MAP = {};
 
 const LAYER_KEYS = new Set(['id', 'type', 'name', 'scene', 'hidden', 'locked', 'x', 'y', 'rot', 'scale', 'opacity', 'blend', 'flipX', 'enter', 'exit', 'motion', 'fx']);

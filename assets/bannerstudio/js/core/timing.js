@@ -25,10 +25,10 @@ export function docDuration(doc) {
   return m;
 }
 
-function fitHandles(clip) {
+export function fitHandles(clip) {
   const len = clip.end - clip.start;
   const total = clip.intro.dur + clip.outro.dur;
-  if (len >= total + MIN_GAP) return;
+  if (!(total > 0) || len >= total + MIN_GAP) return;
   const k = Math.max(0, len - MIN_GAP) / total;
   clip.intro.dur = Math.floor(clip.intro.dur * k);
   clip.outro.dur = Math.floor(clip.outro.dur * k);
@@ -67,7 +67,13 @@ export function placeClip(doc, clipId, trackId, start) {
   const len = clip.end - clip.start;
   start = Math.max(0, int(start));
   const rest = others(doc, { id: clip.id, track: trackId }).sort((a, b) => a.start - b.start);
-  const limit = doc.durationMode === 'fixed' ? doc.duration : Infinity;
+  let limit = Infinity;
+  if (doc.durationMode === 'fixed') limit = doc.duration;
+  else if (rest.length) {
+    let end = 500;
+    for (const c of doc.clips) if (c.id !== clip.id && c.end > end) end = c.end;
+    if (start < end) limit = end;
+  }
   const gaps = [];
   let cursor = 0;
   for (const o of rest) {

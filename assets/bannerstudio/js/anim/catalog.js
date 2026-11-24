@@ -1,4 +1,4 @@
-import { MOTION_MAP } from '../core/migrate.js';
+import { MOTION_MAP } from '../core/motionmap.js';
 
 export const INTROS = [
   ['none', 'None'], ['fade', 'Fade'],

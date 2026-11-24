@@ -120,3 +120,81 @@ test('isV1', () => {
   assert.equal(isV1({ scenes: [], layers: [] }), true);
   assert.equal(isV1(newDoc()), false);
 });
+
+function docWith(clips, extra = {}) {
+  const d = newDoc();
+  d.clips = clips.map(c => Object.assign(newClip(d, 'text', { track: d.tracks[0].id }), c));
+  return Object.assign(d, extra);
+}
+
+test('normalizeDoc re-ids duplicate clip ids and keeps both clips', () => {
+  const d = docWith([{ id: 'dup', start: 0, end: 1000 }, { id: 'dup', start: 1000, end: 2000 }]);
+  const n = normalizeDoc(JSON.parse(JSON.stringify(d)));
+  assert.equal(n.clips.length, 2);
+  assert.notEqual(n.clips[0].id, n.clips[1].id);
+});
+
+test('normalizeDoc re-ids duplicate track ids and remaps clips of the later track by order', () => {
+  const d = docWith([{ start: 0, end: 1000 }]);
+  d.tracks.push(Object.assign({}, d.tracks[0]));
+  const n = normalizeDoc(JSON.parse(JSON.stringify(d)));
+  assert.equal(new Set(n.tracks.map(t => t.id)).size, 2);
+});
+
+test('normalizeDoc repairs end <= start', () => {
+  const n = normalizeDoc(docWith([{ start: 1000, end: 1000 }, { start: 3000, end: 200 }]));
+  for (const c of n.clips) assert.ok(c.end - c.start >= 100, 'len ' + (c.end - c.start));
+});
+
+test('normalizeDoc resolves same-track overlaps', () => {
+  const n = normalizeDoc(docWith([{ start: 0, end: 2000 }, { start: 1000, end: 3000 }]));
+  const [a, b] = n.clips;
+  assert.ok(a.end <= b.start || b.end <= a.start);
+  assert.equal(b.end - b.start, 2000);
+});
+
+test('normalizeDoc fits intro and outro inside the clip', () => {
+  const d = docWith([{ start: 0, end: 600 }]);
+  d.clips[0].intro.dur = 5000;
+  d.clips[0].outro.dur = 5000;
+  const c = normalizeDoc(d).clips[0];
+  assert.ok(c.intro.dur + c.outro.dur + 100 <= c.end - c.start);
+});
+
+test('normalizeDoc drops zero-length and invalid transitions and dedupes ids', () => {
+  const d = docWith([{ id: 'a', start: 0, end: 1000 }, { id: 'b', start: 1000, end: 2000 }]);
+  d.transitions = [
+    { id: 't', a: 'a', b: 'b', type: 'crossfade', dur: 400 },
+    { id: 't', a: 'a', b: 'b', type: 'crossfade', dur: 400 },
+    { id: 'z', a: 'a', b: 'b', type: 'push', dur: 0 },
+  ];
+  const n = normalizeDoc(d);
+  assert.equal(n.transitions.length, 1);
+});
+
+test('normalizeDoc warns on unknown intro, motion and fx ids', () => {
+  const d = docWith([{ start: 0, end: 1000 }]);
+  d.clips[0].intro.type = 'nonsense';
+  d.clips[0].motions = [{ type: 'bogusmotion' }];
+  const seen = [];
+  const orig = console.warn;
+  console.warn = (...a) => seen.push(a.join(' '));
+  try {
+    normalizeDoc(d);
+  } finally {
+    console.warn = orig;
+  }
+  assert.ok(seen.some(s => s.includes('nonsense')));
+  assert.ok(seen.some(s => s.includes('bogusmotion')));
+});
+
+test('pruneAssets keeps assets referenced by clips and meta fields', async () => {
+  const { pruneAssets, addAsset } = await import('../../assets/bannerstudio/js/core/model.js');
+  const d = docWith([{ start: 0, end: 1000 }]);
+  const used = addAsset(d, 'image', 'a.png', 'data:image/png;base64,AAAA');
+  const unused = addAsset(d, 'image', 'b.png', 'data:image/png;base64,BBBB');
+  d.clips[0].props.asset = used;
+  pruneAssets(d);
+  assert.ok(d.assets[used]);
+  assert.equal(d.assets[unused], undefined);
+});

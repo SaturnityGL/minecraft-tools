@@ -150,3 +150,52 @@ test('snapTime', () => {
   assert.equal(snapTime(1037, [1000, 2000], 50, true), 1037);
   assert.equal(snapTime(1500, [1000, 2000], 50, false), 1500);
 });
+
+test('placeClip in auto mode does not leave an unbounded trailing gap', async () => {
+  const { placeClip } = await import('../../assets/bannerstudio/js/core/timing.js');
+  const { newDoc, newClip } = await import('../../assets/bannerstudio/js/core/model.js');
+  const d = newDoc();
+  const t1 = d.tracks[0].id;
+  const a = Object.assign(newClip(d, 'text', { track: t1 }), { start: 0, end: 4000 });
+  const b = Object.assign(newClip(d, 'text', { track: t1 }), { start: 4000, end: 5000 });
+  const c = Object.assign(newClip(d, 'text', { track: t1 }), { start: 0, end: 800 });
+  d.clips = [a, b, c];
+  d.durationMode = 'auto';
+  placeClip(d, c.id, t1, 1000);
+  assert.notEqual(c.track, t1);
+  assert.equal(c.start, 1000);
+});
+
+test('placeClip in auto mode allows dropping past the end', async () => {
+  const { placeClip } = await import('../../assets/bannerstudio/js/core/timing.js');
+  const { newDoc, newClip } = await import('../../assets/bannerstudio/js/core/model.js');
+  const d = newDoc();
+  const t1 = d.tracks[0].id;
+  const a = Object.assign(newClip(d, 'text', { track: t1 }), { start: 0, end: 1000 });
+  const c = Object.assign(newClip(d, 'text', { track: t1 }), { start: 0, end: 500 });
+  d.clips = [a, c];
+  placeClip(d, c.id, t1, 1500);
+  assert.equal(c.track, t1);
+  assert.equal(c.start, 1500);
+});
+
+test('fitHandles handles zero handle totals', async () => {
+  const { fitHandles } = await import('../../assets/bannerstudio/js/core/timing.js');
+  const clip = { start: 0, end: 50, intro: { dur: 0 }, outro: { dur: 0 } };
+  fitHandles(clip);
+  assert.equal(clip.intro.dur, 0);
+  assert.equal(clip.outro.dur, 0);
+});
+
+test('placeClip onto an empty track in auto mode keeps the clip on that track', async () => {
+  const { placeClip } = await import('../../assets/bannerstudio/js/core/timing.js');
+  const { newDoc, newClip, newTrack } = await import('../../assets/bannerstudio/js/core/model.js');
+  const d = newDoc();
+  const t2 = newTrack(d, 'Track 2');
+  d.tracks.push(t2);
+  const a = Object.assign(newClip(d, 'text', { track: d.tracks[0].id }), { start: 0, end: 1000 });
+  const c = Object.assign(newClip(d, 'text', { track: d.tracks[0].id }), { start: 0, end: 3000 });
+  d.clips = [a, c];
+  placeClip(d, c.id, t2.id, 0);
+  assert.equal(c.track, t2.id);
+});

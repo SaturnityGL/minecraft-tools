@@ -1,5 +1,7 @@
 import { TYPES } from '../elements/index.js';
 import { PRESETS, FPS } from './presets.js';
+import { fitHandles, repairTransitions } from './timing.js';
+import { INTROS, MOTIONS } from '../anim/catalog.js';
 
 export function uid() {
   return Math.random().toString(36).slice(2, 9);
@@ -123,10 +125,18 @@ export function normalizeDoc(raw) {
   if (!Array.isArray(d.meta.fields)) d.meta.fields = [];
   if (!Array.isArray(d.tracks) || !d.tracks.length) d.tracks = [newTrack({ tracks: [] }, 'Track 1')];
   d.tracks = d.tracks.map(t => Object.assign(newTrack(d), t, { hidden: !!t.hidden, locked: !!t.locked }));
-  const trackIds = new Set(d.tracks.map(t => t.id));
+  const trackIds = new Set();
+  for (const t of d.tracks) {
+    if (!t.id || trackIds.has(t.id)) t.id = uid();
+    trackIds.add(t.id);
+  }
+  const introIds = new Set(INTROS.map(x => x[0]));
+  const motionIds = new Set(MOTIONS.map(x => x[0]));
   const clips = [];
+  const clipIds = new Set();
+  const rawTrackIds = new Set((Array.isArray(raw && raw.tracks) ? raw.tracks : []).map(t => t && t.id));
   for (const c of Array.isArray(d.clips) ? d.clips : []) {
-    if (!c || !TYPES[c.type] || !trackIds.has(c.track)) continue;
+    if (!c || !TYPES[c.type] || !(trackIds.has(c.track) || rawTrackIds.has(c.track))) continue;
     const fresh = newClip(d, c.type, { track: c.track });
     const m = Object.assign(fresh, c);
     m.intro = Object.assign({}, fresh.intro, c.intro);
@@ -141,24 +151,50 @@ export function normalizeDoc(raw) {
         m.keys[prop] = clone(list).filter(k => k && typeof k === 'object').map(k => Object.assign(k, { t: Math.round(+k.t) || 0 }));
       }
     }
-    if (!m.id) m.id = uid();
+    if (!m.id || clipIds.has(m.id)) m.id = uid();
+    clipIds.add(m.id);
     m.start = clampInt(m.start, 0, 600000, 0);
-    m.end = clampInt(m.end, 0, 600000, d.duration);
+    m.end = Math.max(m.start + 100, clampInt(m.end, 0, 600000, d.duration));
     m.intro.dur = clampInt(m.intro.dur, 0, 600000, 500);
     m.outro.dur = clampInt(m.outro.dur, 0, 600000, 350);
+    fitHandles(m);
+    if (m.intro.type && !introIds.has(m.intro.type)) console.warn('bs2: unknown intro type', m.intro.type, 'on clip', m.id);
+    if (m.outro.type && !introIds.has(m.outro.type)) console.warn('bs2: unknown outro type', m.outro.type, 'on clip', m.id);
+    for (const mo of m.motions) if (!mo || !motionIds.has(mo.type)) console.warn('bs2: unknown motion type', mo && mo.type, 'on clip', m.id);
     clips.push(m);
   }
+  const seenTrackIds = new Set(d.tracks.map(t => t.id));
+  for (const m of clips) if (!seenTrackIds.has(m.track)) m.track = d.tracks[0].id;
+  const byTrack = new Map();
+  for (const m of clips) {
+    if (!byTrack.has(m.track)) byTrack.set(m.track, []);
+    byTrack.get(m.track).push(m);
+  }
+  for (const list of byTrack.values()) {
+    list.slice().sort((x, y) => x.start - y.start).reduce((cursor, m) => {
+      if (m.start < cursor) {
+        const len = m.end - m.start;
+        m.start = cursor;
+        m.end = cursor + len;
+      }
+      return m.end;
+    }, 0);
+  }
   d.clips = clips;
-  const byId = new Map(clips.map(c => [c.id, c]));
-  d.transitions = (Array.isArray(d.transitions) ? d.transitions : []).filter(t => {
-    const a = t && byId.get(t.a), b = t && byId.get(t.b);
-    return a && b && a.track === b.track && a.end === b.start;
-  }).map(t => {
-    const o = Object.assign({ ease: 'inOutCubic' }, t, { track: byId.get(t.a).track, dur: clampInt(t.dur, 0, 600000, 500) });
+  const tids = new Set();
+  d.transitions = (Array.isArray(d.transitions) ? d.transitions : []).filter(t => t && typeof t === 'object').map(t => {
+    const o = Object.assign({ ease: 'inOutCubic' }, t);
+    o.dur = clampInt(t.dur, 0, 600000, 500);
     delete o.from;
     delete o.to;
     return o;
   });
+  repairTransitions(d);
+  d.transitions = d.transitions.filter(t => t.dur > 0);
+  for (const t of d.transitions) {
+    if (!t.id || tids.has(t.id)) t.id = uid();
+    tids.add(t.id);
+  }
   return d;
 }
 
@@ -204,7 +240,10 @@ export function assetFontFamily(doc, id) {
       document.fonts.add(f);
       assetFonts.set(id, 'ok');
       if (assetListener) assetListener(id);
-    }).catch(() => assetFonts.set(id, 'bad'));
+    }).catch(e => {
+      console.warn('bs2: font asset failed to load', id, e);
+      assetFonts.set(id, 'bad');
+    });
   }
   return fam;
 }
@@ -217,8 +256,6 @@ export function addAsset(doc, kind, name, data) {
 }
 
 export function pruneAssets(doc) {
-  const used = new Set();
-  const s = JSON.stringify(doc.layers);
-  for (const id of Object.keys(doc.assets)) if (s.includes('"' + id + '"')) used.add(id);
-  for (const id of Object.keys(doc.assets)) if (!used.has(id)) delete doc.assets[id];
+  const s = JSON.stringify([doc.clips, doc.meta && doc.meta.fields]);
+  for (const id of Object.keys(doc.assets)) if (!s.includes('"' + id + '"')) delete doc.assets[id];
 }
