@@ -85,3 +85,20 @@ export function pickFromHits(hits, prefer, cycle) {
   if (cycle) return hits[(at + 1) % hits.length];
   return prefer;
 }
+
+export function roundShift(v) {
+  return Math.round(v) || 0;
+}
+
+export function visibleBoxes(doc, clipId, t, boxOf, skip) {
+  const hidden = new Set(doc.tracks.filter(tr => tr.hidden).map(tr => tr.id));
+  const boxes = [];
+  for (const o of doc.clips) {
+    if (o.id === clipId || hidden.has(o.track)) continue;
+    if (t < o.start || t > o.end) continue;
+    if (skip && skip(o)) continue;
+    const b = boxOf(o);
+    if (b) boxes.push(b);
+  }
+  return boxes;
+}

@@ -1,7 +1,7 @@
 import { h, isModalOpen } from '../lib/kit.js';
 import { TYPES } from '../elements/index.js';
 import { hitTest, clipCorners } from '../render/hit.js';
-import { boxOfPoints, buildTargets, snapBox, lockAxis } from '../core/guides.js';
+import { boxOfPoints, buildTargets, snapBox, lockAxis, roundShift, visibleBoxes } from '../core/guides.js';
 import { uid } from '../core/model.js';
 
 const HANDLE_R = 9;
@@ -133,14 +133,7 @@ export function mountStage(app, el) {
   }
 
   function moveTargets(clip) {
-    const boxes = [];
-    for (const o of app.doc.clips) {
-      if (o.id === clip.id) continue;
-      if (app.t < o.start || app.t > o.end) continue;
-      if (TYPES[o.type].full) continue;
-      const b = boxOf(o);
-      if (b) boxes.push(b);
-    }
+    const boxes = visibleBoxes(app.doc, clip.id, app.t, boxOf, o => TYPES[o.type].full);
     return buildTargets(app.doc.w, app.doc.h, boxes);
   }
 
@@ -163,7 +156,7 @@ export function mountStage(app, el) {
       const hs = handleSet(clip);
       drag = { mode: hd.kind, gid, clip, i: hd.i, p0: p, hs, x0: clip.x, y0: clip.y, rot0: clip.rot, sc0: clip.scale, sx0: clip.sx, sy0: clip.sy, a0: Math.atan2(p[1] - hs.cen[1], p[0] - hs.cen[0]) };
     } else {
-      const id = hitTest(d, p[0], p[1], app.t, { prefer: app.sel, cycle: e.altKey });
+      const id = hitTest(d, p[0], p[1], app.t, { prefer: app.sel, cycle: e.ctrlKey || e.metaKey });
       app.select(id);
       const c = app.selected();
       if (c && editable(c)) drag = { mode: 'move', gid, clip: c, p0: p, x0: c.x, y0: c.y, targets: moveTargets(c), box0: boxOf(c), guides: [] };
@@ -187,14 +180,16 @@ export function mountStage(app, el) {
       let dx = p[0] - drag.p0[0];
       let dy = p[1] - drag.p0[1];
       if (e.shiftKey) [dx, dy] = lockAxis(dx, dy);
+      dx = roundShift(dx);
+      dy = roundShift(dy);
       drag.guides = [];
       if (drag.box0 && snapEnabled(e)) {
         const k = canvas.getBoundingClientRect().width / app.doc.w || 1;
         const b = drag.box0;
         const moved = { l: b.l + dx, r: b.r + dx, cx: b.cx + dx, t: b.t + dy, b: b.b + dy, cy: b.cy + dy };
         const sn = snapBox(moved, drag.targets, SNAP_PX / k);
-        if (!e.shiftKey || dx !== 0) dx += sn.dx;
-        if (!e.shiftKey || dy !== 0) dy += sn.dy;
+        if (!e.shiftKey || dx !== 0) dx += roundShift(sn.dx);
+        if (!e.shiftKey || dy !== 0) dy += roundShift(sn.dy);
         drag.guides = sn.guides.filter(g => (g.axis === 'x' ? !e.shiftKey || dx !== 0 : !e.shiftKey || dy !== 0));
       }
       clip.x = Math.round(drag.x0 + dx);

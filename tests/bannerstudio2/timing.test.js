@@ -199,3 +199,15 @@ test('placeClip onto an empty track in auto mode keeps the clip on that track', 
   placeClip(d, c.id, t2.id, 0);
   assert.equal(c.track, t2.id);
 });
+
+import { clampStill } from '../../assets/bannerstudio/js/core/timing.js';
+
+test('clampStill clamps to the auto duration and the fixed duration', () => {
+  const auto = { durationMode: 'auto', duration: 5000, stillTime: 9000, clips: [{ end: 2000 }] };
+  assert.equal(clampStill(auto), 2000);
+  assert.equal(auto.stillTime, 2000);
+  const fixed = { durationMode: 'fixed', duration: 3000, stillTime: 9000, clips: [{ end: 8000 }] };
+  assert.equal(clampStill(fixed), 3000);
+  const neg = { durationMode: 'fixed', duration: 3000, stillTime: -5, clips: [] };
+  assert.equal(clampStill(neg), 0);
+});

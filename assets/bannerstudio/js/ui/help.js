@@ -19,7 +19,7 @@ const GROUPS = [
     ['Alt + drag', 'Move without snapping'],
     ['Shift + corner', 'Scale evenly'],
     ['Shift + rotate', 'Rotate in 15 degree steps'],
-    ['Alt + click', 'Pick the clip underneath'],
+    ['Ctrl or Cmd + click', 'Pick the clip underneath'],
     ['Drop or paste an image', 'Add it as a new clip'],
   ]],
   ['Help', [['?', 'Show this list']]],

@@ -1,13 +1,12 @@
 import { h, modal, toast, readFile, fmtBytes } from '../lib/kit.js';
 import { newDoc } from '../core/model.js';
 import { parseProject, serializeProject, SIZE_WARN_BYTES } from '../core/store.js';
-import { newSlotId } from '../core/slots.js';
+import { newSlotId, docBaseName } from '../core/slots.js';
 
 const FILE_EXT = '.bannerstudio.json';
 
 export function fileNameFor(doc) {
-  const base = String((doc.meta && doc.meta.name) || 'banner').trim().replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '').replace(/\s+/g, '-').slice(0, 60) || 'banner';
-  return base + FILE_EXT;
+  return docBaseName(doc) + FILE_EXT;
 }
 
 function when(ms) {
@@ -33,6 +32,7 @@ export function mountProjects(app) {
     sessionSlot(slotId);
     app.setDoc(doc);
     app.lastSaved = Date.now();
+    await app.saveNow();
     if (announce) toast(announce);
   }
 
@@ -71,7 +71,7 @@ export function mountProjects(app) {
       return;
     }
     const name = f.name.replace(/\.bannerstudio\.json$|\.json$/i, '');
-    if (!r.doc.meta.name) r.doc.meta.name = name.slice(0, 60);
+    if (!r.doc.name || r.doc.name === 'Untitled banner') r.doc.name = name.slice(0, 60) || r.doc.name;
     await switchTo(r.doc, newSlotId(), 'Opened ' + f.name + '.');
     app.scheduleSave();
   };
@@ -98,7 +98,13 @@ export function mountProjects(app) {
           h('div', { class: 'bs-slot-actions' },
             here ? null : h('button', { type: 'button', class: 'bs-btn sm', onclick: async () => { handle.close(); await app.openSlot(s.id); } }, 'Open'),
             here ? null : h('button', { type: 'button', class: 'bs-btn sm ghost', onclick: async () => {
-              await app.store.deleteSlot(s.id);
+              let ok = false;
+              try {
+                ok = (await app.store.deleteSlot(s.id)) === true;
+              } catch (e) {
+                console.warn('bs2: delete project threw', e);
+              }
+              if (!ok) toast('That project could not be deleted.', 'bad');
               render(await app.store.listSlots());
             } }, 'Delete'))));
       }

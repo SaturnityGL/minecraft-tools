@@ -2,8 +2,8 @@ import { h, iconBtn, toast, readFile, fmtBytes, isModalOpen } from './lib/kit.js
 import { newDoc, newTrack, newClip, clone, uid, addAsset, onAssetLoaded } from './core/model.js';
 import { createHistory } from './core/history.js';
 import { openStore, loadV1Autosave, SIZE_WARN_BYTES } from './core/store.js';
-import { newSlotId, pickBootSlot, foreignWrite } from './core/slots.js';
-import { docDuration, splitClip, repairTransitions } from './core/timing.js';
+import { newSlotId, pickBootSlot, foreignWrite, TAB_CHANNEL, tabClash } from './core/slots.js';
+import { docDuration, splitClip, repairTransitions, clampStill } from './core/timing.js';
 import { renderFrame } from './render/frame.js';
 import { loadCore, loadModels } from './lib/assets.js';
 import { TYPES } from './elements/index.js';
@@ -73,6 +73,7 @@ function createApp(root, doc) {
     },
 
     commit(gestureId = null, opts = {}) {
+      clampStill(this.doc);
       this.history.push(this.doc, gestureId);
       this.edited = true;
       scheduleSave();
@@ -197,7 +198,7 @@ function createApp(root, doc) {
     if (!app.store || !app.store.available) return;
     let ok = false;
     try {
-      ok = (await app.store.saveSlot(app.slotId, app.doc, app.doc.meta.name, app.tabId)) === true;
+      ok = (await app.store.saveSlot(app.slotId, app.doc, app.doc.name, app.tabId)) === true;
     } catch (e) {
       console.warn('bs2: autosave threw', e);
       ok = false;
@@ -212,6 +213,11 @@ function createApp(root, doc) {
     }
   }
   app.scheduleSave = scheduleSave;
+  app.saveNow = () => {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    return flush();
+  };
   app.flush = () => {
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -440,7 +446,7 @@ export default async function boot(root, opts = {}) {
     console.warn('bs2: could not open the project store', e);
   }
   app.store = store;
-  app.tabId = tabId();
+  app.tabId = await uniqueTabId();
   if (!store || !store.available) app.notify('store', 'Autosave off in this browser', { dismissible: true });
   await restoreSession(app, store);
   watchOtherTabs(app);
@@ -471,6 +477,41 @@ function tabId() {
     sessionSet('bs2:tab', id);
   }
   return id;
+}
+
+function uniqueTabId() {
+  const mine = tabId();
+  if (typeof BroadcastChannel === 'undefined') return Promise.resolve(mine);
+  let ch = null;
+  try {
+    ch = new BroadcastChannel(TAB_CHANNEL);
+  } catch (e) {
+    console.warn('bs2: tab channel unavailable', e);
+    return Promise.resolve(mine);
+  }
+  return new Promise(resolve => {
+    const replies = [];
+    let current = mine;
+    ch.onmessage = e => {
+      const m = e.data;
+      if (!m || typeof m !== 'object') return;
+      if (m.type === 'ping' && m.id === current) ch.postMessage({ type: 'here', id: current });
+      else if (m.type === 'here') replies.push(m);
+    };
+    ch.postMessage({ type: 'ping', id: mine });
+    setTimeout(() => {
+      if (tabClash(mine, replies)) {
+        current = newSlotId();
+        sessionSet('bs2:tab', current);
+        try {
+          sessionStorage.removeItem('bs2:slot');
+        } catch (e) {
+          console.warn('bs2: sessionStorage blocked', e);
+        }
+      }
+      resolve(current);
+    }, 120);
+  });
 }
 
 function stampPresent() {
@@ -531,6 +572,7 @@ async function restoreSession(app, store) {
   }
   sessionSet('bs2:slot', app.slotId);
   app.lastSaved = Date.now();
+  if (app.edited && store && store.available) await app.saveNow();
 }
 
 function watchOtherTabs(app) {

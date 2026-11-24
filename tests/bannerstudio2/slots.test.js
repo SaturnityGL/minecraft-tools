@@ -51,3 +51,20 @@ test('slot keys and ids', () => {
   assert.equal(slotKey('x'), 'slot:x');
   assert.notEqual(newSlotId(), newSlotId());
 });
+
+import { tabClash, docBaseName } from '../../assets/bannerstudio/js/core/slots.js';
+
+test('tabClash detects a peer using the same tab id', () => {
+  assert.equal(tabClash('t1', [{ type: 'here', id: 't1' }]), true);
+  assert.equal(tabClash('t1', [{ type: 'here', id: 't2' }, { type: 'ping', id: 't1' }]), false);
+  assert.equal(tabClash('t1', []), false);
+  assert.equal(tabClash('t1', null), false);
+});
+
+test('docBaseName cleans the project name for filenames', () => {
+  assert.equal(docBaseName({ name: '  My: Banner/v2 ' }), 'My-Bannerv2');
+  assert.equal(docBaseName({ name: '' }), 'banner');
+  assert.equal(docBaseName(null), 'banner');
+  assert.equal(docBaseName({ name: '...hidden' }), 'hidden');
+  assert.equal(docBaseName({ name: 'x'.repeat(100) }).length, 60);
+});

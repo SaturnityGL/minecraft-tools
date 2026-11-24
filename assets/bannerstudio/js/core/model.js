@@ -1,7 +1,9 @@
 import { TYPES } from '../elements/index.js';
 import { PRESETS, FPS } from './presets.js';
-import { fitHandles, repairTransitions } from './timing.js';
+import { fitHandles, repairTransitions, clampStill } from './timing.js';
 import { INTROS, MOTIONS } from '../anim/catalog.js';
+
+export const FX_IDS = new Set(['outline', 'shadow', 'glow', 'shine', 'glint', 'rgbsplit']);
 
 export function uid() {
   return Math.random().toString(36).slice(2, 9);
@@ -161,6 +163,7 @@ export function normalizeDoc(raw) {
     if (m.intro.type && !introIds.has(m.intro.type)) console.warn('bs2: unknown intro type', m.intro.type, 'on clip', m.id);
     if (m.outro.type && !introIds.has(m.outro.type)) console.warn('bs2: unknown outro type', m.outro.type, 'on clip', m.id);
     for (const mo of m.motions) if (!mo || !motionIds.has(mo.type)) console.warn('bs2: unknown motion type', mo && mo.type, 'on clip', m.id);
+    for (const f of m.fx) if (!f || !FX_IDS.has(f.type)) console.warn('bs2: unknown fx type', f && f.type, 'on clip', m.id);
     clips.push(m);
   }
   const seenTrackIds = new Set(d.tracks.map(t => t.id));
@@ -195,6 +198,7 @@ export function normalizeDoc(raw) {
     if (!t.id || tids.has(t.id)) t.id = uid();
     tids.add(t.id);
   }
+  clampStill(d);
   return d;
 }
 

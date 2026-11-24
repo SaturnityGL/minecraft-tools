@@ -9,6 +9,14 @@ export function blankState() {
   return { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0, alpha: 1, clip: null, blur: 0, chars: 1, scramble: 0, count: 1, charRise: null, glitch: 0, yaw: 0, pitch: 0, hue: 0, wave: null, jump: null, rainbow: null, pose: null };
 }
 
+const warned = new Set();
+function warnOnce(kind, id) {
+  const k = kind + ':' + id;
+  if (warned.has(k)) return;
+  warned.add(k);
+  console.warn('bs2: unknown ' + kind + ' type', id);
+}
+
 function applyTransition(st, type, p, raw, layer, doc, entering) {
   const inv = 1 - p;
   const W = doc.w, H = doc.h;
@@ -36,6 +44,7 @@ function applyTransition(st, type, p, raw, layer, doc, entering) {
     case 'charsUp': st.charRise = { p: raw, mode: 'up', ease: layer }; break;
     case 'charsPop': st.charRise = { p: raw, mode: 'pop', ease: layer }; break;
     case 'countUp': st.count = Math.min(st.count, p); break;
+    default: warnOnce('transition', type);
   }
 }
 
@@ -227,6 +236,7 @@ export function pairState(doc, tr, t) {
       b.dissolveKeep = true;
       break;
     default:
+      warnOnce('pair transition', tr.type);
       a.alpha = 1 - p; b.alpha = p;
   }
   return { a, b, mix: MIX_TYPES.has(tr.type) || !KNOWN.has(tr.type) };

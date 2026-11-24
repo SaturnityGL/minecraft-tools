@@ -6,6 +6,7 @@ function readDataUrl(file) {
     r.onload = () => resolve({ name: file.name || 'Pasted image', size: file.size, data: r.result });
     r.onerror = () => {
       console.warn('bs2: dropped file could not be read', r.error);
+      toast('That file could not be read.', 'bad');
       resolve(null);
     };
     r.readAsDataURL(file);

@@ -198,3 +198,21 @@ test('pruneAssets keeps assets referenced by clips and meta fields', async () =>
   assert.ok(d.assets[used]);
   assert.equal(d.assets[unused], undefined);
 });
+
+test('normalizeDoc warns on unknown fx ids', async () => {
+  const { newDoc, newClip, normalizeDoc } = await import('../../assets/bannerstudio/js/core/model.js');
+  const d = newDoc();
+  const c = newClip(d, 'text', {});
+  c.fx = [{ type: 'nope' }, { type: 'glow' }];
+  d.clips.push(c);
+  const seen = [];
+  const orig = console.warn;
+  console.warn = (...a) => seen.push(a.join(' '));
+  try {
+    normalizeDoc(d);
+  } finally {
+    console.warn = orig;
+  }
+  assert.ok(seen.some(s => s.includes('unknown fx type') && s.includes('nope')));
+  assert.ok(!seen.some(s => s.includes('glow')));
+});

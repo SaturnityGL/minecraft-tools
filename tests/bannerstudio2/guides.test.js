@@ -83,3 +83,27 @@ test('pickFromHits keeps the selection, cycles on request, falls back to the top
   assert.equal(pickFromHits(['top', 'a'], 'zzz', false), 'top');
   assert.equal(pickFromHits(['top', 'a'], null, false), 'top');
 });
+
+import { roundShift, visibleBoxes } from '../../assets/bannerstudio/js/core/guides.js';
+
+test('roundShift gives integers and never negative zero', () => {
+  assert.equal(roundShift(2.5), 3);
+  assert.equal(roundShift(-0.4), 0);
+  assert.ok(Object.is(roundShift(-0.4), 0));
+  assert.equal(roundShift(-2.6), -3);
+});
+
+test('visibleBoxes skips hidden tracks, self, off-time and skipped clips', () => {
+  const doc = {
+    tracks: [{ id: 'a', hidden: false }, { id: 'b', hidden: true }],
+    clips: [
+      { id: 1, track: 'a', start: 0, end: 100, type: 'x' },
+      { id: 2, track: 'b', start: 0, end: 100, type: 'x' },
+      { id: 3, track: 'a', start: 0, end: 100, type: 'x' },
+      { id: 4, track: 'a', start: 200, end: 300, type: 'x' },
+      { id: 5, track: 'a', start: 0, end: 100, type: 'full' },
+    ],
+  };
+  const out = visibleBoxes(doc, 1, 50, c => ({ id: c.id }), c => c.type === 'full');
+  assert.deepEqual(out.map(b => b.id), [3]);
+});

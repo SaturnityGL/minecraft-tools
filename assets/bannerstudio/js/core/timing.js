@@ -25,6 +25,13 @@ export function docDuration(doc) {
   return m;
 }
 
+export function clampStill(doc) {
+  const top = docDuration(doc);
+  const v = Math.max(0, Math.min(top, Math.round(+doc.stillTime) || 0));
+  if (v !== doc.stillTime) doc.stillTime = v;
+  return v;
+}
+
 export function fitHandles(clip) {
   const len = clip.end - clip.start;
   const total = clip.intro.dur + clip.outro.dur;
