@@ -2,6 +2,7 @@ import { h, iconBtn, toast, readFile, fmtBytes, isModalOpen } from './lib/kit.js
 import { newDoc, newTrack, newClip, clone, uid, addAsset, onAssetLoaded } from './core/model.js';
 import { createHistory } from './core/history.js';
 import { openStore, loadV1Autosave, SIZE_WARN_BYTES } from './core/store.js';
+import { newSlotId, pickBootSlot, foreignWrite } from './core/slots.js';
 import { docDuration, splitClip, repairTransitions } from './core/timing.js';
 import { renderFrame } from './render/frame.js';
 import { loadCore, loadModels } from './lib/assets.js';
@@ -12,6 +13,9 @@ import { mountStage } from './ui/stage.js';
 import { mountInspector } from './ui/inspector.js';
 import { mountTimeline } from './ui/timeline.js';
 import { mountExport } from './ui/export.js';
+import { mountProjects } from './ui/projects.js';
+import { mountImport } from './ui/importer.js';
+import { mountHelp } from './ui/help.js';
 
 const SAVE_DELAY = 500;
 const MAX_IMAGE = 6 * 1024 * 1024;
@@ -36,6 +40,10 @@ function createApp(root, doc) {
     layout: null,
     root,
     notices,
+    edited: false,
+    slotId: newSlotId(),
+    tabId: null,
+    lastSaved: 0,
 
     on(evt, fn) {
       (listeners[evt] = listeners[evt] || []).push(fn);
@@ -66,6 +74,7 @@ function createApp(root, doc) {
 
     commit(gestureId = null, opts = {}) {
       this.history.push(this.doc, gestureId);
+      this.edited = true;
       scheduleSave();
       this.dirty = true;
       this.emit('change', opts);
@@ -79,6 +88,7 @@ function createApp(root, doc) {
       this.t = 0;
       this.playing = false;
       this.dirty = true;
+      this.edited = false;
       ensureAssets(next);
       checkMissing(next);
       this.checkSize();
@@ -157,7 +167,6 @@ function createApp(root, doc) {
       if (!clip || this.clipLocked(clip)) return;
       d.clips.splice(d.clips.indexOf(clip), 1);
       d.transitions = d.transitions.filter(tr => tr.a !== id && tr.b !== id);
-      if (d.tracks.length > 1 && !d.clips.some(c => c.track === clip.track)) d.tracks = d.tracks.filter(t => t.id !== clip.track);
       repairTransitions(d);
       if (this.sel === id) this.sel = null;
       this.commit(null, { rebuild: true, structure: true });
@@ -188,11 +197,13 @@ function createApp(root, doc) {
     if (!app.store || !app.store.available) return;
     let ok = false;
     try {
-      ok = (await app.store.save(app.doc)) === true;
+      ok = (await app.store.saveSlot(app.slotId, app.doc, app.doc.meta.name, app.tabId)) === true;
     } catch (e) {
+      console.warn('bs2: autosave threw', e);
       ok = false;
     }
     if (ok) {
+      app.lastSaved = Date.now();
       saveFailed = false;
       app.clear('autosave');
     } else if (!saveFailed) {
@@ -210,9 +221,12 @@ function createApp(root, doc) {
   };
 
   function ensureAssets(d) {
-    const kick = p => Promise.resolve(p).then(() => { app.dirty = true; }).catch(() => {});
-    kick(loadCore());
-    if (d.clips.some(c => MC_TYPES.includes(c.type))) kick(loadModels());
+    const kick = (p, what) => Promise.resolve(p).then(() => { app.dirty = true; }).catch(e => {
+      console.warn('bs2: ' + what + ' failed to load', e);
+      app.notify('assets-' + what, 'Could not load ' + what + '. Some previews may be missing. Reload the page to retry.', { dismissible: true });
+    });
+    kick(loadCore(), 'core assets');
+    if (d.clips.some(c => MC_TYPES.includes(c.type))) kick(loadModels(), '3D models');
   }
 
   function checkMissing(d) {
@@ -249,7 +263,12 @@ function createApp(root, doc) {
   function placeNew(type, over, propsOver) {
     const clip = newClipFor(type, over);
     if (propsOver) Object.assign(clip.props, propsOver);
-    if (MC_TYPES.includes(type)) Promise.resolve(loadModels()).then(() => { app.dirty = true; }).catch(() => {});
+    if (MC_TYPES.includes(type)) {
+      Promise.resolve(loadModels()).then(() => { app.dirty = true; }).catch(e => {
+        console.warn('bs2: 3D models failed to load', e);
+        app.notify('assets-3D models', 'Could not load 3D models. Reload the page to retry.', { dismissible: true });
+      });
+    }
     app.doc.clips.push(clip);
     app.sel = clip.id;
     app.commit(null, { rebuild: true, structure: true });
@@ -269,6 +288,10 @@ function createApp(root, doc) {
   async function addImage() {
     const f = await readFile('image/*');
     if (!f) return null;
+    return importImage(f);
+  }
+
+  async function importImage(f) {
     if (f.size > MAX_IMAGE) {
       toast('That image is over ' + fmtBytes(MAX_IMAGE) + '. Try a smaller file.', 'bad');
       return null;
@@ -283,6 +306,7 @@ function createApp(root, doc) {
     app.checkSize();
     return clip;
   }
+  app.importImage = importImage;
 
   return app;
 }
@@ -315,9 +339,6 @@ function mountKeyboard(app) {
       } else if (k === 'c' && app.sel) {
         e.preventDefault();
         app.copy();
-      } else if (k === 'v') {
-        e.preventDefault();
-        app.paste();
       }
       return;
     }
@@ -342,7 +363,7 @@ function mountKeyboard(app) {
       app.t = docDuration(app.doc);
       app.dirty = true;
       app.paintTimeline();
-    } else if (e.key.toLowerCase() === 's' && app.sel) {
+    } else if (e.key.toLowerCase() === 's' && app.sel && !app.doc.still) {
       app.split();
     }
   });
@@ -401,12 +422,13 @@ export default async function boot(root, opts = {}) {
   onAssetLoaded(() => { app.dirty = true; });
   if (document.fonts) {
     document.fonts.addEventListener('loadingdone', () => { app.dirty = true; });
-    document.fonts.load('16px Minecraft').then(() => { app.dirty = true; }).catch(() => {});
+    document.fonts.load('16px Minecraft').then(() => { app.dirty = true; }).catch(e => console.warn('bs2: Minecraft font failed to load', e));
   }
   window.addEventListener('pagehide', () => app.flush());
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') app.flush();
-  });
+
+  mountProjects(app);
+  mountImport(app);
+  mountHelp(app);
 
   app.setDoc(app.doc);
   startLoop(app);
@@ -415,30 +437,116 @@ export default async function boot(root, opts = {}) {
   try {
     store = await openStore();
   } catch (e) {
-    store = null;
+    console.warn('bs2: could not open the project store', e);
   }
   app.store = store;
+  app.tabId = tabId();
   if (!store || !store.available) app.notify('store', 'Autosave off in this browser', { dismissible: true });
+  await restoreSession(app, store);
+  watchOtherTabs(app);
+  return app;
+}
 
+function sessionGet(k) {
+  try {
+    return sessionStorage.getItem(k);
+  } catch (e) {
+    console.warn('bs2: sessionStorage blocked', e);
+    return null;
+  }
+}
+
+function sessionSet(k, v) {
+  try {
+    sessionStorage.setItem(k, v);
+  } catch (e) {
+    console.warn('bs2: sessionStorage blocked', e);
+  }
+}
+
+function tabId() {
+  let id = sessionGet('bs2:tab');
+  if (!id) {
+    id = newSlotId();
+    sessionSet('bs2:tab', id);
+  }
+  return id;
+}
+
+function stampPresent() {
+  try {
+    return localStorage.getItem('bs2:last') !== null;
+  } catch (e) {
+    console.warn('bs2: localStorage blocked', e);
+    return false;
+  }
+}
+
+const CORRUPT = 'Your last project could not be read. It was left untouched in storage. This is a new project.';
+
+async function restoreSession(app, store) {
   let doc = null;
+  let slotId = null;
   let migrated = false;
   if (store && store.available) {
-    try {
-      doc = await store.load();
-    } catch (e) {
-      doc = null;
+    const index = await store.listSlots();
+    const pick = pickBootSlot(index, { sessionSlot: sessionGet('bs2:slot'), tabId: app.tabId, now: Date.now() });
+    if (pick.id) {
+      const r = await store.loadSlot(pick.id);
+      if (r.status === 'ok') {
+        doc = r.doc;
+        slotId = pick.id;
+      } else if (r.status === 'error') {
+        app.notify('corrupt', CORRUPT, { dismissible: true });
+      }
+    } else if (pick.reason === 'busy') {
+      app.notify('busy', 'Another tab saved a project a moment ago, so this tab started a new one. Earlier projects are under Projects.', { dismissible: true });
+    } else if (!index.length) {
+      const r = await store.load();
+      if (r.status === 'ok') {
+        doc = r.doc;
+        migrated = true;
+      } else if (r.status === 'error') {
+        app.notify('corrupt', CORRUPT, { dismissible: true });
+      } else if (!stampPresent()) {
+        doc = loadV1Autosave();
+        migrated = !!doc;
+      }
     }
-  }
-  if (!doc) {
+  } else {
     doc = loadV1Autosave();
     migrated = !!doc;
   }
   if (doc) {
-    app.setDoc(doc);
-    if (migrated) {
-      app.scheduleSave();
-      app.flush();
+    if (app.edited) {
+      app.notify('late', 'A saved project was found after you started editing. Open it from Projects.', { dismissible: true });
+    } else {
+      if (slotId) app.slotId = slotId;
+      app.setDoc(doc);
+      if (migrated) {
+        app.scheduleSave();
+        app.flush();
+      }
     }
   }
-  return app;
+  sessionSet('bs2:slot', app.slotId);
+  app.lastSaved = Date.now();
+}
+
+function watchOtherTabs(app) {
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') {
+      app.flush();
+      return;
+    }
+    if (!app.store || !app.store.available || isModalOpen()) return;
+    let index = [];
+    try {
+      index = await app.store.listSlots();
+    } catch (e) {
+      console.warn('bs2: could not check other tabs', e);
+      return;
+    }
+    if (foreignWrite(index, app.slotId, app.tabId, app.lastSaved)) app.askConflict();
+  });
 }

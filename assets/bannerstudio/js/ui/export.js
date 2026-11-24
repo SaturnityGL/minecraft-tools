@@ -18,7 +18,13 @@ class ExportCancelled extends Error {}
 
 let encoderPromise = null;
 function loadEncoder() {
-  if (!encoderPromise) encoderPromise = import('../lib/encode.js');
+  if (!encoderPromise) {
+    encoderPromise = import('../lib/encode.js').catch(e => {
+      encoderPromise = null;
+      console.warn('bs2: could not load the encoder', e);
+      throw e;
+    });
+  }
   return encoderPromise;
 }
 
@@ -26,6 +32,7 @@ async function loadMuxer() {
   try {
     return await import('../../vendor/mp4-muxer.js');
   } catch (e) {
+    console.warn('bs2: MP4 muxer failed to load', e);
     return null;
   }
 }
@@ -221,7 +228,7 @@ async function exportGif(doc, cfg, enc, setProgress) {
     if (!cache || cache.fps !== step.fps) cache = { fps: step.fps, frames: await grabFrames(doc, cfg, step.fps, setProgress, lo, span * 0.4) };
     bytes = await enc.encodeGif(
       cache.frames,
-      { colors: step.colors, delayCs: Math.max(1, Math.round(100 / step.fps)), transparent: cfg.transparent, loop: 0 },
+      { colors: step.colors, delayCs: Math.max(1, Math.round(100 / step.fps)), transparent: cfg.transparent, loop: 0, dither: cfg.dither },
       progressGuard(cfg, setProgress, lo + span * 0.4, span * 0.6),
     );
     used = step;
@@ -309,6 +316,7 @@ function openPanel(app, formats) {
     fps: FPS.includes(doc.fps) ? doc.fps : 25,
     transparent: !!doc.transparent,
     colors: 256,
+    dither: 'none',
     fit: false,
     maxMb: 1,
     scale: 1,
@@ -320,6 +328,8 @@ function openPanel(app, formats) {
   const fpsSel = sel(FPS.map(f => [f, f + ' fps']), cfg.fps, v => { cfg.fps = +v; refresh(); }, 'Frame rate');
   const scaleSel = sel(SCALES.map(s => [s, s + 'x']), cfg.scale, v => { cfg.scale = +v; refresh(); }, 'Scale');
   const colorSel = sel([[256, '256'], [128, '128'], [64, '64'], [32, '32']], cfg.colors, v => { cfg.colors = +v; refresh(); }, 'Colours');
+  const ditherBox = h('input', { type: 'checkbox', 'aria-label': 'Dither colours' });
+  ditherBox.addEventListener('change', () => { cfg.dither = ditherBox.checked ? 'floyd' : 'none'; });
   const transBox = h('input', { type: 'checkbox', 'aria-label': 'Transparent background' });
   transBox.checked = cfg.transparent;
   transBox.addEventListener('change', () => { cfg.transparent = transBox.checked; });
@@ -335,11 +345,12 @@ function openPanel(app, formats) {
     scale: field('Scale', scaleSel),
     fps: field('Frame rate', fpsSel),
     colors: field('Colours', colorSel),
+    dither: field('Dither colours', ditherBox),
     trans: field('Transparent background', transBox),
     fit: field('Fit under a size limit', fitBox),
     mb: field('Limit (MB)', mbIn),
   };
-  body.append(field('Format', fmtSel), rows.scale, rows.fps, rows.colors, rows.trans, rows.fit, rows.mb, info, bar, h('div', { class: 'bs-dialog-actions' }, goBtn, cancelBtn));
+  body.append(field('Format', fmtSel), rows.scale, rows.fps, rows.colors, rows.dither, rows.trans, rows.fit, rows.mb, info, bar, h('div', { class: 'bs-dialog-actions' }, goBtn, cancelBtn));
 
   function refresh() {
     const f = cfg.format;
@@ -347,6 +358,7 @@ function openPanel(app, formats) {
     rows.scale.hidden = !still;
     rows.fps.hidden = !anim;
     rows.colors.hidden = !(anim && f === 'gif');
+    rows.dither.hidden = !(anim && f === 'gif');
     rows.trans.hidden = !(anim && (f === 'gif' || f === 'apng' || f === 'webp'));
     rows.fit.hidden = !(anim && f === 'gif');
     rows.mb.hidden = !(anim && f === 'gif' && cfg.fit);
@@ -386,8 +398,8 @@ function openPanel(app, formats) {
     } catch (e) {
       if (e instanceof ExportCancelled) toast('Export cancelled');
       else {
+        console.warn('bs2: export failed', e);
         toast('Export failed: ' + (e && e.message ? e.message : e), 'error');
-        throw e;
       }
     } finally {
       running = false;

@@ -69,10 +69,34 @@ export function modal(title, body, opts = {}) {
     h('div', { class: 'bs-modal-head' }, h('h2', null, title), iconBtn('x', 'Close', close)),
     h('div', { class: 'bs-modal-body' }, body));
   const back = h('div', { class: 'bs-backdrop', onclick: e => { if (e.target === back && !opts.sticky) close(); } }, box);
-  const onKey = e => { if (e.key === 'Escape' && !opts.sticky) close(); };
+  const prev = document.activeElement;
+  const onKey = e => {
+    if (e.key === 'Escape' && !opts.sticky) {
+      close();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const items = [...box.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])')].filter(el => !el.hidden && el.offsetParent !== null);
+    if (!items.length) {
+      e.preventDefault();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!box.contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+    } else if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   document.addEventListener('keydown', onKey);
   document.body.append(back);
-  modalOpen = { back, onKey, onClose: opts.onClose };
+  modalOpen = { back, onKey, onClose: opts.onClose, prev };
   const first = box.querySelector('input,select,button:not(.bs-ib)');
   if (first && opts.focus !== false) first.focus();
   return { box, close };
@@ -84,6 +108,7 @@ export function closeModal() {
   modalOpen = null;
   document.removeEventListener('keydown', m.onKey);
   m.back.remove();
+  if (m.prev && m.prev.isConnected && typeof m.prev.focus === 'function') m.prev.focus();
   if (m.onClose) m.onClose();
 }
 
@@ -131,7 +156,10 @@ export function readFile(accept, asText = false) {
       if (!f) return resolve(null);
       const r = new FileReader();
       r.onload = () => resolve({ name: f.name, size: f.size, data: r.result });
-      r.onerror = () => resolve(null);
+      r.onerror = () => {
+        console.warn('bs2: file read failed', r.error);
+        resolve(null);
+      };
       if (asText) r.readAsText(f); else r.readAsDataURL(f);
     });
     document.body.append(inp);

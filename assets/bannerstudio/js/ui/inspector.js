@@ -5,11 +5,13 @@ import { INTROS, MOTIONS, CLIP_TRANSITIONS } from '../anim/catalog.js';
 import { EASE_OPTIONS } from '../anim/eases.js';
 import { KEYABLE, keyValue } from '../anim/keys.js';
 import { setHandle } from '../core/timing.js';
+import { ALIGNS, alignDelta, boxOfPoints } from '../core/guides.js';
+import { clipCorners } from '../render/hit.js';
 import { docDuration } from '../core/timing.js';
 import { row, rangeCtl, numberCtl, selectCtl, colorCtl, checkCtl, fieldEl, FX, FX_FIELDS } from './fields.js';
 
 const TABS = [['style', 'Style'], ['animate', 'Animate'], ['fx', 'Effects'], ['keys', 'Keys']];
-const KEY_LABELS = { x: 'Move X', y: 'Move Y', scale: 'Scale', rot: 'Rotation', opacity: 'Opacity', fill: 'Fill', yaw: 'Turn', pitch: 'Tilt', roll: 'Roll', thickness: 'Thickness' };
+const KEY_LABELS = { x: 'Move X', y: 'Move Y', scale: 'Scale', rot: 'Rotation', opacity: 'Opacity', yaw: 'Turn', pitch: 'Tilt', roll: 'Roll', thickness: 'Thickness' };
 const KEY_NEUTRAL = { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, yaw: 0, pitch: 0, roll: 0 };
 
 function clipProp(clip, prop) {
@@ -18,6 +20,7 @@ function clipProp(clip, prop) {
 
 function keyApplies(clip, prop) {
   const T = TYPES[clip.type];
+  if (prop === 'fill') return false;
   if (clipProp(clip, prop)) return !(T.full && prop !== 'opacity');
   return prop in clip.props;
 }
@@ -45,6 +48,19 @@ function transformSection(app, clip, syncers) {
     out.append(h('div', { class: 'bs-btnrow' },
       h('button', { type: 'button', class: 'bs-btn sm ghost', onclick: () => setc('x', true)(Math.round(d.w / 2)) }, 'Center X'),
       h('button', { type: 'button', class: 'bs-btn sm ghost', onclick: () => setc('y', true)(Math.round(d.h / 2)) }, 'Center Y')));
+    const alignLabels = { left: 'Left', center: 'Center', right: 'Right', top: 'Top', middle: 'Middle', bottom: 'Bottom' };
+    const alignTo = how => {
+      const c = clipCorners(d, clip, app.t);
+      if (!c) return;
+      const mv = alignDelta(boxOfPoints(c), d.w, d.h, how);
+      if (!mv.dx && !mv.dy) return;
+      clip.x = Math.round(clip.x + mv.dx);
+      clip.y = Math.round(clip.y + mv.dy);
+      app.commit(null, { rebuild: true, source: 'inspector' });
+    };
+    out.append(h('div', { class: 'bs-muted bs-small' }, 'Align to canvas'),
+      h('div', { class: 'bs-btnrow bs-align' }, ALIGNS.map(how =>
+        h('button', { type: 'button', class: 'bs-btn sm ghost', title: 'Align ' + how + ' edge to the canvas', onclick: () => alignTo(how) }, alignLabels[how]))));
     const sc = add(rangeCtl(() => clip.scale, setc('scale'), 0.05, 6, 0.01));
     const rt = add(rangeCtl(() => clip.rot, setc('rot'), -180, 180, 1));
     const sx = add(rangeCtl(() => clip.sx, setc('sx'), 0.05, 6, 0.01));

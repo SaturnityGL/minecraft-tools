@@ -7,7 +7,7 @@ export const PRESETS = [
   { id: 'x-header', group: 'social', label: 'X / Twitter header', w: 1500, h: 500, note: 'Profile header. X shows the first frame of a GIF.' },
   { id: 'youtube', group: 'video', label: 'YouTube banner', w: 2048, h: 1152, note: 'Keep text inside the middle 1235x338 safe area.' },
   { id: 'sig', group: 'social', label: 'Forum signature', w: 500, h: 150, note: 'Fits most forum signature limits.' },
-  { id: 'twitch', group: 'social', label: 'Twitch panel', w: 320, h: 160, note: 'About section panel.' },
+  { id: 'twitch', group: 'video', label: 'Twitch panel', w: 320, h: 160, note: 'About section panel.' },
   { id: 'square', group: 'social', label: 'Square post', w: 512, h: 512, note: 'Socials, Discord announcements, store art.' },
   { id: 'icon', group: 'minecraft', label: 'Server icon', w: 64, h: 64, note: 'server-icon.png is 64x64 and must be a still PNG.' },
 ];

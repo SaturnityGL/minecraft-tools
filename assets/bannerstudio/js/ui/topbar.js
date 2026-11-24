@@ -1,8 +1,9 @@
 import { h, iconBtn, modal } from '../lib/kit.js';
 import { PRESETS } from '../core/presets.js';
 import { TYPES } from '../elements/index.js';
+import { docDuration } from '../core/timing.js';
 
-const GROUP_LABELS = { minecraft: 'Minecraft', discord: 'Discord', social: 'Social', video: 'Video' };
+const GROUP_LABELS = { minecraft: 'Minecraft', discord: 'Discord', social: 'Social', video: 'YouTube and Twitch' };
 
 function scaleContent(doc, nw, nh) {
   const kx = nw / doc.w;
@@ -34,15 +35,24 @@ export function mountTopbar(app, el) {
   const undoB = iconBtn('undo', 'Undo (Ctrl+Z)', () => app.undo());
   const redoB = iconBtn('redo', 'Redo (Ctrl+Y)', () => app.redo());
   const exportB = h('button', { type: 'button', class: 'bs-btn primary', onclick: () => app.exportDoc() }, 'Export');
+  const nameIn = h('input', { type: 'text', class: 'bs-input bs-projname', maxlength: 60, placeholder: 'Untitled banner', 'aria-label': 'Project name' });
+  const fileBtn = (label, title, fn) => h('button', { type: 'button', class: 'bs-btn sm', title, onclick: () => fn() }, label);
+  const helpB = h('button', { type: 'button', class: 'bs-btn sm bs-help-btn', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => app.showHelp() }, '?');
 
   el.append(
+    h('div', { class: 'bs-tb-group' }, nameIn,
+      fileBtn('New', 'Start a new project', () => app.newProject()),
+      fileBtn('Open', 'Open a .bannerstudio.json file', () => app.openFile()),
+      fileBtn('Save', 'Save a .bannerstudio.json file', () => app.saveFile()),
+      fileBtn('Projects', 'Saved projects in this browser', () => app.showProjects())),
     h('div', { class: 'bs-tb-group' }, presetSel, wIn, h('span', { class: 'bs-muted' }, 'x'), hIn),
     h('div', { class: 'bs-tb-group' }, h('label', { class: 'bs-check', for: 'bs-still' }, still, h('span', null, 'Still image')), stillAtWrap),
-    h('div', { class: 'bs-tb-group bs-tb-end' }, undoB, redoB, exportB));
+    h('div', { class: 'bs-tb-group bs-tb-end' }, undoB, redoB, helpB, exportB));
 
   function sync() {
     const d = app.doc;
     presetSel.value = PRESETS.some(p => p.id === d.preset) && PRESETS.find(p => p.id === d.preset).w === d.w && PRESETS.find(p => p.id === d.preset).h === d.h ? d.preset : 'custom';
+    if (document.activeElement !== nameIn) nameIn.value = d.meta.name || '';
     if (document.activeElement !== wIn) wIn.value = d.w;
     if (document.activeElement !== hIn) hIn.value = d.h;
     still.checked = d.still;
@@ -113,13 +123,19 @@ export function mountTopbar(app, el) {
     const d = app.doc;
     d.still = still.checked;
     if (d.still) {
-      d.stillTime = Math.max(0, Math.min(d.duration, Math.round(app.t) || 0));
+      d.stillTime = Math.max(0, Math.min(docDuration(d), Math.round(app.t) || 0));
       app.playing = false;
     }
     app.commit(null, { rebuild: true, structure: true });
   });
   stillAt.addEventListener('change', () => {
-    app.doc.stillTime = Math.max(0, Math.round(+stillAt.value) || 0);
+    const top = Math.max(0, docDuration(app.doc));
+    app.doc.stillTime = Math.max(0, Math.min(top, Math.round(+stillAt.value) || 0));
+    stillAt.value = app.doc.stillTime;
+    app.commit(null);
+  });
+  nameIn.addEventListener('change', () => {
+    app.doc.meta.name = nameIn.value.trim().slice(0, 60);
     app.commit(null);
   });
 

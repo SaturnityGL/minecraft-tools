@@ -41,6 +41,7 @@ export function mountTimeline(app, el) {
   const timeLab = h('span', { class: 'bs-time bs-muted' }, '0:00.00 / 0:00.00');
   const zoomIn = h('input', { type: 'range', class: 'bs-tl-zoom', min: ZOOM_MIN, max: ZOOM_MAX, step: 1, value: zoom, 'aria-label': 'Timeline zoom' });
   const snapChk = h('input', { type: 'checkbox', id: 'bs-snap', checked: true });
+  app.snapOn = () => snapChk.checked;
   const loopSel = h('select', { class: 'bs-input bs-tl-loop', 'aria-label': 'Loop length' },
     h('option', { value: 'auto' }, 'Loop: auto'), h('option', { value: 'fixed' }, 'Loop: fixed'));
   const secIn = h('input', { type: 'number', class: 'bs-input bs-tl-secs', min: 0.1, max: 600, step: 0.1, 'aria-label': 'Loop length in seconds' });
@@ -704,6 +705,18 @@ export function mountTimeline(app, el) {
     seamTimer = 0;
     const d = app.doc;
     let on = false;
+    try {
+      on = seamProbe(d);
+    } catch (e) {
+      console.warn('bs2: loop seam check failed', e);
+    }
+    seamOn = on;
+    seamBadge.hidden = !on;
+    app.dirty = true;
+  }
+
+  function seamProbe(d) {
+    let on = false;
     if (!d.still && d.clips.length) {
       const k = Math.min(1, 160 / d.w);
       const w = Math.max(8, Math.round(d.w * k));
@@ -720,9 +733,7 @@ export function mountTimeline(app, el) {
       const last = ctx.getImageData(0, 0, w, hh).data;
       on = seamDiff(first, last) > SEAM_THRESHOLD;
     }
-    seamOn = on;
-    seamBadge.hidden = !on;
-    app.dirty = true;
+    return on;
   }
 
   function scheduleSeam() {

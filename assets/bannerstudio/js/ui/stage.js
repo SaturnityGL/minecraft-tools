@@ -1,10 +1,13 @@
-import { h } from '../lib/kit.js';
+import { h, isModalOpen } from '../lib/kit.js';
 import { TYPES } from '../elements/index.js';
 import { hitTest, clipCorners } from '../render/hit.js';
+import { boxOfPoints, buildTargets, snapBox, lockAxis } from '../core/guides.js';
 import { uid } from '../core/model.js';
 
 const HANDLE_R = 9;
 const ROT_GAP = 26;
+const PAD = 40;
+const SNAP_PX = 6;
 const ZOOMS = [['fit', 'Fit'], ['0.5', '50%'], ['1', '100%'], ['2', '200%'], ['4', '400%']];
 
 function mid(pts) {
@@ -31,6 +34,7 @@ export function mountStage(app, el) {
 
   const canvas = h('canvas', { class: 'bs-canvas', 'aria-label': 'Banner preview' });
   const overlay = h('canvas', { class: 'bs-overlay' });
+  overlay.style.cssText = 'left:' + -PAD + 'px;top:' + -PAD + 'px;width:calc(100% + ' + 2 * PAD + 'px);height:calc(100% + ' + 2 * PAD + 'px);pointer-events:auto;touch-action:none';
   const wrap = h('div', { class: 'bs-canvaswrap' }, canvas, overlay);
   const view = h('div', { class: 'bs-viewport' }, wrap);
   const sizeLab = h('span', { class: 'bs-muted bs-small bs-sizelab' });
@@ -53,8 +57,8 @@ export function mountStage(app, el) {
   function scaleFor() {
     const d = app.doc;
     if (zoom !== 'fit') return +zoom;
-    const aw = Math.max(80, view.clientWidth - 24);
-    const ah = Math.max(80, view.clientHeight - 24);
+    const aw = Math.max(80, view.clientWidth - 2 * PAD);
+    const ah = Math.max(80, view.clientHeight - 2 * PAD);
     return Math.max(0.05, Math.min(aw / d.w, ah / d.h, 4));
   }
 
@@ -68,8 +72,8 @@ export function mountStage(app, el) {
     const dpr = window.devicePixelRatio || 1;
     wrap.style.width = cw + 'px';
     wrap.style.height = ch + 'px';
-    const ow = Math.round(cw * dpr);
-    const oh = Math.round(ch * dpr);
+    const ow = Math.round((cw + 2 * PAD) * dpr);
+    const oh = Math.round((ch + 2 * PAD) * dpr);
     if (overlay.width !== ow) overlay.width = ow;
     if (overlay.height !== oh) overlay.height = oh;
     sizeLab.textContent = d.w + ' x ' + d.h + ' px';
@@ -123,6 +127,27 @@ export function mountStage(app, el) {
     return null;
   }
 
+  function boxOf(clip) {
+    const c = clipCorners(app.doc, clip, app.t);
+    return c ? boxOfPoints(c) : null;
+  }
+
+  function moveTargets(clip) {
+    const boxes = [];
+    for (const o of app.doc.clips) {
+      if (o.id === clip.id) continue;
+      if (app.t < o.start || app.t > o.end) continue;
+      if (TYPES[o.type].full) continue;
+      const b = boxOf(o);
+      if (b) boxes.push(b);
+    }
+    return buildTargets(app.doc.w, app.doc.h, boxes);
+  }
+
+  function snapEnabled(e) {
+    return !e.altKey && !(app.snapOn && !app.snapOn());
+  }
+
   function commitStage(gid) {
     app.commit(gid, { source: 'stage' });
   }
@@ -138,13 +163,13 @@ export function mountStage(app, el) {
       const hs = handleSet(clip);
       drag = { mode: hd.kind, gid, clip, i: hd.i, p0: p, hs, x0: clip.x, y0: clip.y, rot0: clip.rot, sc0: clip.scale, sx0: clip.sx, sy0: clip.sy, a0: Math.atan2(p[1] - hs.cen[1], p[0] - hs.cen[0]) };
     } else {
-      const id = hitTest(d, p[0], p[1], app.t);
+      const id = hitTest(d, p[0], p[1], app.t, { prefer: app.sel, cycle: e.altKey });
       app.select(id);
       const c = app.selected();
-      if (c && editable(c)) drag = { mode: 'move', gid, clip: c, p0: p, x0: c.x, y0: c.y };
+      if (c && editable(c)) drag = { mode: 'move', gid, clip: c, p0: p, x0: c.x, y0: c.y, targets: moveTargets(c), box0: boxOf(c), guides: [] };
     }
     if (drag) {
-      canvas.setPointerCapture(e.pointerId);
+      overlay.setPointerCapture(e.pointerId);
       overlay.style.cursor = 'grabbing';
     }
     e.preventDefault();
@@ -159,8 +184,21 @@ export function mountStage(app, el) {
     const p = toDoc(e);
     const before = [clip.x, clip.y, clip.rot, clip.scale, clip.sx, clip.sy];
     if (drag.mode === 'move') {
-      clip.x = Math.round(drag.x0 + p[0] - drag.p0[0]);
-      clip.y = Math.round(drag.y0 + p[1] - drag.p0[1]);
+      let dx = p[0] - drag.p0[0];
+      let dy = p[1] - drag.p0[1];
+      if (e.shiftKey) [dx, dy] = lockAxis(dx, dy);
+      drag.guides = [];
+      if (drag.box0 && snapEnabled(e)) {
+        const k = canvas.getBoundingClientRect().width / app.doc.w || 1;
+        const b = drag.box0;
+        const moved = { l: b.l + dx, r: b.r + dx, cx: b.cx + dx, t: b.t + dy, b: b.b + dy, cy: b.cy + dy };
+        const sn = snapBox(moved, drag.targets, SNAP_PX / k);
+        if (!e.shiftKey || dx !== 0) dx += sn.dx;
+        if (!e.shiftKey || dy !== 0) dy += sn.dy;
+        drag.guides = sn.guides.filter(g => (g.axis === 'x' ? !e.shiftKey || dx !== 0 : !e.shiftKey || dy !== 0));
+      }
+      clip.x = Math.round(drag.x0 + dx);
+      clip.y = Math.round(drag.y0 + dy);
     } else if (drag.mode === 'rot') {
       const a = Math.atan2(p[1] - drag.hs.cen[1], p[0] - drag.hs.cen[0]);
       let r = drag.rot0 + (a - drag.a0) * 180 / Math.PI;
@@ -187,6 +225,7 @@ export function mountStage(app, el) {
         clip.sy = Math.round(Math.max(0.02, Math.min(20, drag.sy0 * rv)) * 1000) / 1000;
       }
     }
+    app.dirty = true;
     if (before.every((v, i) => v === [clip.x, clip.y, clip.rot, clip.scale, clip.sx, clip.sy][i])) return;
     commitStage(drag.gid);
   }
@@ -194,29 +233,39 @@ export function mountStage(app, el) {
   function end(e) {
     if (!drag) return;
     drag = null;
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    if (overlay.hasPointerCapture(e.pointerId)) overlay.releasePointerCapture(e.pointerId);
     overlay.style.cursor = '';
     app.dirty = true;
   }
 
+  let hoverRaf = 0;
+  let hoverEvt = null;
   function hover(e) {
+    hoverEvt = { clientX: e.clientX, clientY: e.clientY };
+    if (hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      if (!drag && hoverEvt) hoverNow(hoverEvt);
+    });
+  }
+
+  function hoverNow(e) {
     const hd = pickHandle(e);
     if (hd) {
-      canvas.style.cursor = hd.kind === 'rot' ? 'grab' : 'nwse-resize';
+      overlay.style.cursor = hd.kind === 'rot' ? 'grab' : 'nwse-resize';
       return;
     }
     const p = toDoc(e);
-    canvas.style.cursor = hitTest(app.doc, p[0], p[1], app.t) ? 'move' : 'default';
+    overlay.style.cursor = hitTest(app.doc, p[0], p[1], app.t) ? 'move' : 'default';
   }
 
-  canvas.addEventListener('pointerdown', begin);
-  canvas.addEventListener('pointermove', move);
-  canvas.addEventListener('pointerup', end);
-  canvas.addEventListener('pointercancel', end);
-  canvas.style.touchAction = 'none';
+  overlay.addEventListener('pointerdown', begin);
+  overlay.addEventListener('pointermove', move);
+  overlay.addEventListener('pointerup', end);
+  overlay.addEventListener('pointercancel', end);
 
   document.addEventListener('keydown', e => {
-    if (app.isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (app.isTyping(e) || isModalOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const dv = dirs[e.key];
     const clip = app.selected();
@@ -272,6 +321,25 @@ export function mountStage(app, el) {
     ctx.stroke();
   }
 
+  function drawGuides(ctx, guides, k) {
+    ctx.save();
+    ctx.strokeStyle = '#ff4fa3';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    for (const g of guides) {
+      if (g.axis === 'x') {
+        ctx.moveTo(g.v * k + 0.5, g.a * k);
+        ctx.lineTo(g.v * k + 0.5, g.b * k);
+      } else {
+        ctx.moveTo(g.a * k, g.v * k + 0.5);
+        ctx.lineTo(g.b * k, g.v * k + 0.5);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawOverlay() {
     const d = app.doc;
     const dpr = window.devicePixelRatio || 1;
@@ -279,8 +347,10 @@ export function mountStage(app, el) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, overlay.width, overlay.height);
     ctx.scale(dpr, dpr);
-    const k = overlay.width / dpr / d.w;
+    ctx.translate(PAD, PAD);
+    const k = (overlay.width / dpr - 2 * PAD) / d.w;
     if (safe) drawSafe(ctx, k);
+    if (drag && drag.guides && drag.guides.length) drawGuides(ctx, drag.guides, k);
     const clip = app.selected();
     if (!clip) return;
     const active = app.t >= clip.start && app.t <= clip.end;
