@@ -55,7 +55,7 @@ function fontString(layer, doc, px) {
   if (typeof document !== 'undefined' && document.fonts && !loading.has(s)) {
     loading.add(s);
     hookFonts();
-    document.fonts.load(s).then(() => { layoutCache.clear(); spriteCache.clear(); }).catch(() => {});
+    document.fonts.load(s).then(() => { layoutCache.clear(); spriteCache.clear(); }).catch(e => console.warn('bs2: font failed to load', s, e));
   }
   return s;
 }

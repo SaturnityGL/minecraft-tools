@@ -2,6 +2,7 @@ import { TYPES } from '../elements/index.js';
 import { asLayer } from '../core/model.js';
 import { blankState } from '../anim/state.js';
 import { env, drawOrder, placement } from './frame.js';
+import { pickFromHits } from '../core/guides.js';
 
 const DEG = Math.PI / 180;
 
@@ -51,8 +52,9 @@ export function clipCorners(doc, clip, t) {
   });
 }
 
-export function hitTest(doc, x, y, t) {
+export function hitAll(doc, x, y, t) {
   const order = drawOrder(doc, env(doc, t).t);
+  const hits = [];
   for (let i = order.length - 1; i >= 0; i--) {
     const clip = doc.clips.find(c => c.id === order[i]);
     const track = clip && doc.tracks.find(tr => tr.id === clip.track);
@@ -65,7 +67,11 @@ export function hitTest(doc, x, y, t) {
     const dx = q[0] - g.cx, dy = q[1] - g.cy;
     const lx = (dx * Math.cos(r) - dy * Math.sin(r)) / g.kx;
     const ly = (dx * Math.sin(r) + dy * Math.cos(r)) / g.ky;
-    if (Math.abs(lx) <= g.b.w / 2 + 2 && Math.abs(ly) <= g.b.h / 2 + 2) return clip.id;
+    if (Math.abs(lx) <= g.b.w / 2 + 2 && Math.abs(ly) <= g.b.h / 2 + 2) hits.push(clip.id);
   }
-  return null;
+  return hits;
+}
+
+export function hitTest(doc, x, y, t, opts = {}) {
+  return pickFromHits(hitAll(doc, x, y, t), opts.prefer || null, !!opts.cycle);
 }

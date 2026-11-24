@@ -200,8 +200,22 @@ function drawPair(ctx, base, doc, item, E, cw, ch, opts) {
   if (mixBuf) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = item.a.blend || 'source-over';
-    ctx.drawImage(mixBuf, 0, 0);
+    const ba = item.a.blend || 'source-over';
+    const bb = item.b.blend || 'source-over';
+    if (ba === bb) {
+      ctx.globalCompositeOperation = ba;
+      ctx.drawImage(mixBuf, 0, 0);
+    } else {
+      const wa = Math.max(0, item.ps.a.alpha || 0);
+      const wb = Math.max(0, item.ps.b.alpha || 0);
+      const w = wa + wb > 0 ? wb / (wa + wb) : 0.5;
+      ctx.globalCompositeOperation = ba;
+      ctx.globalAlpha = 1 - w;
+      ctx.drawImage(mixBuf, 0, 0);
+      ctx.globalCompositeOperation = bb;
+      ctx.globalAlpha = w;
+      ctx.drawImage(mixBuf, 0, 0);
+    }
     ctx.restore();
   }
   return Math.max(item.ps.a.flash, item.ps.b.flash);
