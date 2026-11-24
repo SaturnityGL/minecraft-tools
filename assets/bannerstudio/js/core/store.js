@@ -149,6 +149,15 @@ export async function openStore() {
     await done;
     return true;
   };
+  const stamp = () => {
+    const s = ls();
+    if (!s) return;
+    try {
+      s.setItem(STAMP_KEY, String(Date.now()));
+    } catch (e) {
+      console.warn('bs2: could not write autosave stamp', e);
+    }
+  };
   const readKey = async key => {
     const r = await withDb(handle => idbRequest(handle.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(key)));
     if (!r.ok) return { status: 'error', doc: null };
@@ -173,14 +182,7 @@ export async function openStore() {
     async save(doc) {
       const r = await withDb(handle => putDoc(handle, doc));
       if (!r.ok) return false;
-      const s = ls();
-      if (s) {
-        try {
-          s.setItem(STAMP_KEY, String(Date.now()));
-        } catch (e) {
-          console.warn('bs2: could not write autosave stamp', e);
-        }
-      }
+      stamp();
       return true;
     },
     load: () => readKey(DOC_KEY),
@@ -188,6 +190,7 @@ export async function openStore() {
     async saveSlot(id, doc, name, tab) {
       const entry = metaFor(id, doc, name, tab);
       const r = await withDb(handle => touchIndex(handle, idx => upsertIndex(idx, entry), os => os.put(doc, slotKey(id))));
+      if (r.ok) stamp();
       return r.ok;
     },
     async deleteSlot(id) {

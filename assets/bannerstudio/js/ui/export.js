@@ -3,6 +3,7 @@ import { renderFrame } from '../render/frame.js';
 import { docDuration } from '../core/timing.js';
 import { FPS } from '../core/presets.js';
 import { fitPlan, estimateGifBytes } from '../core/fit.js';
+import { docBaseName } from '../core/slots.js';
 import { assetFontFamily } from '../core/model.js';
 import { FONTS } from '../elements/text.js';
 
@@ -146,7 +147,7 @@ async function exportStill(app, cfg) {
   const blob = await canvasBlob(canvas, fmt.mime, 0.92);
   if (blob.type !== fmt.mime) throw new Error('This browser cannot save ' + fmt.label);
   const enc = await loadEncoder();
-  const name = `banner-${r.width}x${r.height}.${fmt.ext}`;
+  const name = `${docBaseName(doc)}-${r.width}x${r.height}.${fmt.ext}`;
   enc.downloadBytes(blob, name, fmt.mime);
   return { name, bytes: blob.size, note: '' };
 }
@@ -278,7 +279,7 @@ async function exportAnimated(app, cfg, avail, setProgress) {
   } else {
     throw new Error('Unknown format ' + cfg.format);
   }
-  const name = `banner-${out.w || doc.w}x${out.h || doc.h}.${out.ext}`;
+  const name = `${docBaseName(doc)}-${out.w || doc.w}x${out.h || doc.h}.${out.ext}`;
   enc.downloadBytes(out.blob, name, out.blob.type);
   return { name, bytes: out.blob.size, note: out.note || '' };
 }

@@ -254,12 +254,19 @@ function keysTab(app, clip) {
   return out;
 }
 
+let docNameEl = null;
+
 function docPanel(app) {
   const d = app.doc;
   const out = h('div', { class: 'bs-fields' });
-  const name = h('input', { type: 'text', class: 'bs-input', value: d.name || '', maxlength: 80 });
-  name.addEventListener('input', () => { d.name = name.value; app.commit('docname'); });
-  name.addEventListener('change', () => app.commit(null));
+  const name = h('input', { type: 'text', class: 'bs-input', value: d.name || '', maxlength: 60 });
+  docNameEl = name;
+  name.addEventListener('input', () => { d.name = name.value.slice(0, 60); app.commit('docname', { source: 'inspector' }); });
+  name.addEventListener('change', () => {
+    d.name = name.value.trim().slice(0, 60) || 'Untitled banner';
+    name.value = d.name;
+    app.commit(null, { source: 'inspector' });
+  });
   out.append(row('Banner name', name, 'col'));
   out.append(h('p', { class: 'bs-note' }, 'Click anything on the canvas to edit it. Drag to move, drag a corner to resize, drag the top dot to rotate. Shift keeps the ratio or snaps rotation.'));
   out.append(h('h4', { class: 'bs-h' }, 'Canvas'));
@@ -312,6 +319,7 @@ export function mountInspector(app, el) {
   app.on('select', build);
   app.on('doc', build);
   app.on('change', e => {
+    if (docNameEl && docNameEl.isConnected && document.activeElement !== docNameEl && docNameEl.value !== app.doc.name) docNameEl.value = app.doc.name || '';
     if (e && e.rebuild) build();
     else if (e && e.source === 'stage') for (const fn of syncers) fn();
   });

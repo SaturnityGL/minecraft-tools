@@ -1,8 +1,26 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const VERSION = '2.0.3';
+
+function listModules(dir, urlBase) {
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) out.push(...listModules(full, urlBase + '/' + name));
+    else if (name.endsWith('.js')) out.push(urlBase + '/' + name);
+  }
+  return out;
+}
+
+const imports = {};
+for (const base of [['js', '/assets/bannerstudio/js'], ['vendor', '/assets/bannerstudio/vendor']]) {
+  for (const url of listModules(join(root, 'assets', 'bannerstudio', base[0]), base[1])) imports[url] = url + '?v=' + VERSION;
+}
+delete imports['/assets/bannerstudio/js/app.js'];
+const importMap = JSON.stringify({ imports }, null, 2);
 const source = readFileSync(join(root, 'banner-studio', 'index.html'), 'utf8');
 
 function grab(re, label) {
@@ -55,7 +73,11 @@ const page = `<!DOCTYPE html>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   ${fonts}
   <link rel="preload" href="/assets/bannerstudio/fonts/minecraft.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/bannerstudio/css/bannerstudio.css?v=2.0.0">
+  <link rel="stylesheet" href="/assets/bannerstudio/css/bannerstudio.css?v=${VERSION}">
+
+  <script type="importmap">
+${importMap}
+  </script>
 
   <script type="application/ld+json">
 ${JSON.stringify(jsonLd, null, 2)}
@@ -73,7 +95,7 @@ ${header}
 ${footer}
 
 <script type="module">
-import boot from '/assets/bannerstudio/js/app.js?v=2.0.0';
+import boot from '/assets/bannerstudio/js/app.js?v=${VERSION}';
 boot(document.getElementById('bs-app'), { site: 'blockforge' });
 </script>
 

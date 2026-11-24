@@ -52,7 +52,7 @@ export function mountTopbar(app, el) {
   function sync() {
     const d = app.doc;
     presetSel.value = PRESETS.some(p => p.id === d.preset) && PRESETS.find(p => p.id === d.preset).w === d.w && PRESETS.find(p => p.id === d.preset).h === d.h ? d.preset : 'custom';
-    if (document.activeElement !== nameIn) nameIn.value = d.meta.name || '';
+    if (document.activeElement !== nameIn) nameIn.value = d.name || '';
     if (document.activeElement !== wIn) wIn.value = d.w;
     if (document.activeElement !== hIn) hIn.value = d.h;
     still.checked = d.still;
@@ -134,9 +134,14 @@ export function mountTopbar(app, el) {
     stillAt.value = app.doc.stillTime;
     app.commit(null);
   });
+  nameIn.addEventListener('input', () => {
+    app.doc.name = nameIn.value.slice(0, 60);
+    app.commit('docname', { source: 'topbar' });
+  });
   nameIn.addEventListener('change', () => {
-    app.doc.meta.name = nameIn.value.trim().slice(0, 60);
-    app.commit(null);
+    app.doc.name = nameIn.value.trim().slice(0, 60) || 'Untitled banner';
+    nameIn.value = app.doc.name;
+    app.commit(null, { source: 'topbar' });
   });
 
   app.on('change', sync);
