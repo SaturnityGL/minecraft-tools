@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = '2.0.3';
+const VERSION = '2.0.4';
 
 function listModules(dir, urlBase) {
   const out = [];

@@ -8,7 +8,9 @@ const HANDLE_R = 9;
 const ROT_GAP = 26;
 const PAD = 40;
 const SNAP_PX = 6;
-const ZOOMS = [['fit', 'Fit'], ['0.5', '50%'], ['1', '100%'], ['2', '200%'], ['4', '400%']];
+const ZOOMS = [['fit', 'Fit'], ['0.25', '25%'], ['0.5', '50%'], ['1', '100%'], ['2', '200%'], ['4', '400%'], ['8', '800%']];
+const ZOOM_MIN = 0.05;
+const ZOOM_MAX = 16;
 
 function mid(pts) {
   let x = 0;
@@ -38,15 +40,93 @@ export function mountStage(app, el) {
   const wrap = h('div', { class: 'bs-canvaswrap' }, canvas, overlay);
   const view = h('div', { class: 'bs-viewport' }, wrap);
   const sizeLab = h('span', { class: 'bs-muted bs-small bs-sizelab' });
-  const zoomSel = h('select', { class: 'bs-input bs-zoom', 'aria-label': 'Zoom' }, ZOOMS.map(([v, l]) => h('option', { value: v }, l)));
+  const customOpt = h('option', { value: 'custom', hidden: true }, '');
+  const zoomSel = h('select', { class: 'bs-input bs-zoom', 'aria-label': 'Zoom', title: 'Ctrl + scroll to zoom at the cursor. Scroll or middle-drag to pan.' }, ZOOMS.map(([v, l]) => h('option', { value: v }, l)), customOpt);
   const safeChk = h('input', { type: 'checkbox', id: 'bs-safe' });
   const bar = h('div', { class: 'bs-stagebar' }, zoomSel, h('label', { class: 'bs-check', for: 'bs-safe' }, safeChk, h('span', null, 'Safe area')), sizeLab);
   el.append(bar, view);
   app.canvas = canvas;
 
   zoomSel.addEventListener('change', () => {
+    if (zoomSel.value === 'custom') return;
     zoom = zoomSel.value;
+    customOpt.hidden = true;
     app.dirty = true;
+  });
+
+  function showZoom(s) {
+    const hit = ZOOMS.find(([v]) => v !== 'fit' && Math.abs(+v - s) < 1e-6);
+    if (hit) {
+      customOpt.hidden = true;
+      zoomSel.value = hit[0];
+      return;
+    }
+    customOpt.hidden = false;
+    customOpt.textContent = Math.round(s * 100) + '%';
+    zoomSel.value = 'custom';
+  }
+
+  function zoomAt(next, cx, cy) {
+    const r0 = canvas.getBoundingClientRect();
+    const fx = r0.width ? (cx - r0.left) / r0.width : 0.5;
+    const fy = r0.height ? (cy - r0.top) / r0.height : 0.5;
+    zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next));
+    showZoom(zoom);
+    layout();
+    const r1 = canvas.getBoundingClientRect();
+    view.scrollLeft += r1.left + fx * r1.width - cx;
+    view.scrollTop += r1.top + fy * r1.height - cy;
+    app.dirty = true;
+  }
+
+  view.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const f = Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * (e.deltaMode === 1 ? 0.05 : 0.0025));
+    zoomAt(scaleFor() * f, e.clientX, e.clientY);
+  }, { passive: false });
+
+  let pan = null;
+  function panStart(e) {
+    const onBlank = e.button === 0 && !overlay.contains(e.target);
+    if (e.button !== 1 && !onBlank) return false;
+    pan = { id: e.pointerId, x: e.clientX, y: e.clientY, sl: view.scrollLeft, st: view.scrollTop };
+    view.setPointerCapture(e.pointerId);
+    view.classList.add('bs-panning');
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+  view.addEventListener('pointerdown', panStart, true);
+  view.addEventListener('pointermove', e => {
+    if (!pan || e.pointerId !== pan.id) return;
+    view.scrollLeft = pan.sl - (e.clientX - pan.x);
+    view.scrollTop = pan.st - (e.clientY - pan.y);
+  });
+  const panEnd = e => {
+    if (!pan || e.pointerId !== pan.id) return;
+    pan = null;
+    if (view.hasPointerCapture(e.pointerId)) view.releasePointerCapture(e.pointerId);
+    view.classList.remove('bs-panning');
+  };
+  view.addEventListener('pointerup', panEnd);
+  view.addEventListener('pointercancel', panEnd);
+  view.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
+
+  document.addEventListener('keydown', e => {
+    if (app.isTyping(e) || isModalOpen() || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const r = view.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    if (e.key === '=' || e.key === '+') zoomAt(scaleFor() * 1.25, cx, cy);
+    else if (e.key === '-') zoomAt(scaleFor() / 1.25, cx, cy);
+    else if (e.key === '0') {
+      zoom = 'fit';
+      customOpt.hidden = true;
+      zoomSel.value = 'fit';
+      app.dirty = true;
+    } else return;
+    e.preventDefault();
   });
   safeChk.addEventListener('change', () => {
     safe = safeChk.checked;
@@ -56,7 +136,7 @@ export function mountStage(app, el) {
 
   function scaleFor() {
     const d = app.doc;
-    if (zoom !== 'fit') return +zoom;
+    if (zoom !== 'fit') return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, +zoom));
     const aw = Math.max(80, view.clientWidth - 2 * PAD);
     const ah = Math.max(80, view.clientHeight - 2 * PAD);
     return Math.max(0.05, Math.min(aw / d.w, ah / d.h, 4));

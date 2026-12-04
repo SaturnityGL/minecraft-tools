@@ -1,6 +1,6 @@
 import { h, iconBtn, toast, modal, ICONS } from '../lib/kit.js';
 import { newTrack, clone, uid } from '../core/model.js';
-import { TYPES } from '../elements/index.js';
+import { TYPES, TYPE_ICONS, clipSummary } from '../elements/index.js';
 import { docDuration, trimClip, setHandle, placeClip, splitClip, addTransition, snapTime, repairTransitions } from '../core/timing.js';
 import { seamDiff, addSeamFade, SEAM_THRESHOLD } from '../core/seam.js';
 import { renderFrame } from '../render/frame.js';
@@ -10,7 +10,7 @@ import {
   durFromEdge, nextAdjacent, fmtTime, rulerStep,
 } from './timeline-gestures.js';
 
-const HEAD_W = 140;
+const HEAD_W = 200;
 const ROW_H = 46;
 const RULER_H = 24;
 const SNAP_PX = 8;
@@ -229,7 +229,13 @@ export function mountTimeline(app, el) {
   function headEl(tr, i) {
     const grip = h('span', { class: 'bs-tl-grip', title: 'Drag to reorder', 'aria-hidden': 'true' });
     grip.addEventListener('pointerdown', e => beginReorder(e, tr.id));
-    const name = h('span', { class: 'bs-tl-name bs-ellip', tabindex: 0, title: tr.name + ' (double-click to rename)' }, tr.name);
+    const own = app.doc.clips.filter(c => c.track === tr.id).sort((a, b) => a.start - b.start);
+    const first = own[0];
+    const auto = /^Track \d+$/.test(tr.name) && first;
+    const shown = auto ? clipSummary(first) + (own.length > 1 ? ' +' + (own.length - 1) : '') : tr.name;
+    const name = h('span', { class: 'bs-tl-name bs-ellip', tabindex: 0, title: shown + (auto ? ' (' + tr.name + ')' : '') + ', double-click to rename' }, shown);
+    const ico = first ? h('span', { class: 'bs-tl-ico', 'aria-hidden': 'true', html: TYPE_ICONS[first.type] || '' }) : null;
+    if (ico) ico.style.setProperty('--hue', hueOf(first.type));
     name.addEventListener('dblclick', () => startRename(name, tr));
     name.addEventListener('keydown', e => {
       if (e.key === 'Enter' || e.key === 'F2') {
@@ -239,7 +245,7 @@ export function mountTimeline(app, el) {
     });
     const tiny = { class: 'bs-ib tiny' };
     return h('div', { class: 'bs-tl-head' },
-      h('div', { class: 'bs-tl-head1' }, grip, name),
+      h('div', { class: 'bs-tl-head1' }, grip, ico, name),
       h('div', { class: 'bs-tl-head2' },
         iconBtn(tr.hidden ? 'eyeOff' : 'eye', tr.hidden ? 'Show track' : 'Hide track', () => { tr.hidden = !tr.hidden; app.commit(null, { rebuild: true }); }, tiny),
         iconBtn(tr.locked ? 'lock' : 'unlock', tr.locked ? 'Unlock track' : 'Lock track', () => { tr.locked = !tr.locked; app.commit(null, { rebuild: true }); }, tiny),
@@ -257,7 +263,7 @@ export function mountTimeline(app, el) {
     const el2 = h('div', {
       class: 'bs-tl-clip' + (sel ? ' sel' : '') + (tr.locked ? ' locked' : ''),
       'data-id': c.id,
-      title: (c.name || TYPES[c.type].label) + ', ' + fmtTime(c.start) + ' to ' + fmtTime(c.end),
+      title: clipSummary(c) + ', ' + fmtTime(c.start) + ' to ' + fmtTime(c.end),
       style: { left: msToPx(c.start, zoom) + 'px', width: Math.max(4, px) + 'px' },
     });
     el2.style.setProperty('--hue', hueOf(c.type));
@@ -265,7 +271,7 @@ export function mountTimeline(app, el) {
     const outD = effHandle(c.outro);
     if (inD > 0) el2.append(h('span', { class: 'bs-tl-zone in', style: { width: msToPx(inD, zoom) + 'px' } }), h('span', { class: 'bs-tl-handle', style: { left: msToPx(inD, zoom) - 2.5 + 'px' } }));
     if (outD > 0) el2.append(h('span', { class: 'bs-tl-zone out', style: { width: msToPx(outD, zoom) + 'px' } }), h('span', { class: 'bs-tl-handle', style: { right: msToPx(outD, zoom) - 2.5 + 'px' } }));
-    el2.append(h('span', { class: 'bs-tl-label bs-ellip' }, c.name || TYPES[c.type].label));
+    el2.append(h('span', { class: 'bs-tl-label bs-ellip' }, h('span', { class: 'bs-tl-lico', 'aria-hidden': 'true', html: TYPE_ICONS[c.type] || '' }), clipSummary(c)));
     if (sel) {
       const times = new Set();
       for (const list of Object.values(c.keys)) for (const k of list) times.add(k.t);

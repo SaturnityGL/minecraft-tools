@@ -213,6 +213,7 @@ function pickVariant(def) {
 
 export function blockModel(id) {
   id = stripNs(id);
+  if (!models) return null;
   if (modelCache.has(id)) return modelCache.get(id);
   let result = null;
   if (models) {
